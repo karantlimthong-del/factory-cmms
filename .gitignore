@@ -1,0 +1,21 @@
+# Python virtual environment & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local SQLite database (auto-created & seeded on first run)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+.env
