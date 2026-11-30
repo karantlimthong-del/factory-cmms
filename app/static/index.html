@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FactoryCore CMMS — Industrial Maintenance Management</title>
+  <title>FactoryCore CMMS v2.0 — 7-Module Enterprise CMMS</title>
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Sidebar Navigation -->
+  <div class="app-shell" id="appShell">
+    <!-- Sidebar Navigation (7-Module Architecture) -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
             <rect x="2" y="2" width="28" height="28" rx="7" fill="url(#fcGrad)" />
             <path d="M16 8.5a7.5 7.5 0 1 0 7.5 7.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
             <path d="M16 11.5v4.5l3.2 2" stroke="#93c5fd" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
@@ -26,85 +26,77 @@
           </svg>
         </div>
         <div class="brand-text">
-          <div class="brand-name">FactoryCore</div>
-          <div class="brand-sub" data-i18n="brand.sub">CMMS โรงงานอุตสาหกรรม</div>
+          <div class="brand-name">FactoryCore <span class="brand-ver">v2</span></div>
+          <div class="brand-sub" data-i18n="brand.sub">สถาปัตยกรรม CMMS 7 โมดูล</div>
         </div>
         <button class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close menu">✕</button>
       </div>
 
       <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-section-label" data-i18n="nav.grpOps">ศูนย์ควบคุมและวิเคราะห์</div>
+
         <button class="nav-item active" data-view="dashboard">
-          <span class="nav-icon">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="9" rx="1" />
-              <rect x="14" y="3" width="7" height="5" rx="1" />
-              <rect x="14" y="12" width="7" height="9" rx="1" />
-              <rect x="3" y="16" width="7" height="5" rx="1" />
-            </svg>
-          </span>
+          <span class="nav-mod-tag">M6</span>
           <span class="nav-label" data-i18n="nav.dashboard">แดชบอร์ด KPI</span>
         </button>
 
+        <button class="nav-item" data-view="andon">
+          <span class="nav-mod-tag tag-tv">TV</span>
+          <span class="nav-label" data-i18n="nav.andon">จอ Andon โรงงาน</span>
+        </button>
+
+        <div class="nav-section-label" data-i18n="nav.grpCore">งานซ่อมบำรุงและทรัพย์สิน</div>
+
         <button class="nav-item" data-view="work-orders">
-          <span class="nav-icon">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-              <rect x="9" y="3" width="6" height="4" rx="1" />
-              <path d="M9 12h6M9 16h4" />
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.workOrders">ใบงานแจ้งซ่อม</span>
+          <span class="nav-mod-tag">M2</span>
+          <span class="nav-label" data-i18n="nav.workOrders">ใบสั่งงาน & แจ้งซ่อม</span>
           <span class="nav-badge badge-blue" id="badgeWO" hidden>0</span>
         </button>
 
         <button class="nav-item" data-view="assets">
-          <span class="nav-icon">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.assets">ทะเบียนเครื่องจักร</span>
+          <span class="nav-mod-tag">M1</span>
+          <span class="nav-label" data-i18n="nav.assets">เครื่องจักร & โครงสร้าง</span>
           <span class="nav-badge badge-red" id="badgeAssets" hidden>0</span>
         </button>
 
         <button class="nav-item" data-view="pm-plans">
-          <span class="nav-icon">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-              <path d="m9 16 2 2 4-4" />
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.pmPlans">แผนบำรุงรักษา PM</span>
+          <span class="nav-mod-tag">M3</span>
+          <span class="nav-label" data-i18n="nav.pmPlans">แผน PM / PdM</span>
           <span class="nav-badge badge-amber" id="badgePM" hidden>0</span>
         </button>
 
+        <div class="nav-section-label" data-i18n="nav.grpRes">ทรัพยากรและความปลอดภัย</div>
+
         <button class="nav-item" data-view="spare-parts">
-          <span class="nav-icon">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-              <line x1="12" y1="22.08" x2="12" y2="12" />
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.spareParts">คลังอะไหล่</span>
+          <span class="nav-mod-tag">M4</span>
+          <span class="nav-label" data-i18n="nav.spareParts">คลังอะไหล่ & เครื่องมือ</span>
           <span class="nav-badge badge-amber" id="badgeParts" hidden>0</span>
+        </button>
+
+        <button class="nav-item" data-view="workforce">
+          <span class="nav-mod-tag">M5</span>
+          <span class="nav-label" data-i18n="nav.workforce">ช่าง ผู้รับเหมา & PTW</span>
+          <span class="nav-badge badge-amber" id="badgePermits" hidden>0</span>
+        </button>
+
+        <div class="nav-section-label" data-i18n="nav.grpAdmin">ระบบและเชื่อมต่อภายนอก</div>
+
+        <button class="nav-item" data-view="admin">
+          <span class="nav-mod-tag">M7</span>
+          <span class="nav-label" data-i18n="nav.admin">RBAC, LINE, IoT & ERP</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <a href="/docs" target="_blank" rel="noopener" class="sidebar-api-link">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />
           </svg>
-          <span data-i18n="nav.apiDocs">เอกสาร REST API</span>
+          <span data-i18n="nav.apiDocs">เอกสาร REST API (Swagger)</span>
         </a>
         <div class="sidebar-meta">
           <span class="status-pulse"></span>
-          <span data-i18n="nav.systemOnline">ระบบออนไลน์ · SQLite</span>
+          <span>SQLite v2 · ISO 14224</span>
         </div>
       </div>
     </aside>
@@ -113,7 +105,7 @@
 
     <!-- Main Content Shell -->
     <div class="main-wrapper">
-      <header class="topbar">
+      <header class="topbar" id="topbar">
         <div class="topbar-left">
           <button class="icon-btn menu-toggle" id="menuToggleBtn" aria-label="Open menu">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
@@ -124,14 +116,20 @@
           </button>
           <div>
             <h1 class="page-title" id="pageTitle">แดชบอร์ด KPI</h1>
-            <p class="page-subtitle" id="pageSubtitle">ภาพรวมการบำรุงรักษาและสถานะเครื่องจักรในโรงงาน</p>
+            <p class="page-subtitle" id="pageSubtitle">ภาพรวม 7 โมดูลซ่อมบำรุง</p>
           </div>
         </div>
 
         <div class="topbar-actions">
-          <button class="btn btn-primary btn-sm" id="quickCreateWOBtn">
-            <span>+</span>
-            <span data-i18n="action.quickWO">แจ้งซ่อมด่วน</span>
+          <button class="btn btn-warning btn-sm" id="quickRequestBtn">
+            <span>⚡</span>
+            <span data-i18n="action.quickReq">แจ้งซ่อมด่วน (WR)</span>
+          </button>
+
+          <button class="user-pill" id="userSessionBtn" title="Switch Role / Sign In">
+            <span class="user-role-dot"></span>
+            <span id="currentUserName">Admin</span>
+            <span class="pill pill-blue" id="currentUserRole" style="font-size:10.5px;padding:1px 7px">Admin</span>
           </button>
 
           <div class="lang-toggle" id="langToggle" role="group" aria-label="Language toggle">
@@ -163,9 +161,7 @@
       </header>
 
       <main class="main-content" id="mainContent">
-        <div class="loading-state">
-          <div class="spinner"></div>
-        </div>
+        <div class="loading-state"><div class="spinner"></div></div>
       </main>
     </div>
   </div>
@@ -185,7 +181,7 @@
     </div>
   </div>
 
-  <!-- Printable Document Container (only visible in @media print) -->
+  <!-- Printable Document Container -->
   <div class="print-sheet" id="printSheet"></div>
 
   <!-- Toast Stack -->
@@ -195,6 +191,7 @@
   <script src="/static/js/api.js"></script>
   <script src="/static/js/charts.js"></script>
   <script src="/static/js/views.js"></script>
+  <script src="/static/js/views_ext.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

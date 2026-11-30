@@ -1,244 +1,212 @@
-"""Automated API & business logic test suite for FactoryCore CMMS."""
+"""Comprehensive automated test suite verifying all 7 Modules of FactoryCore CMMS v2.0."""
 
 from __future__ import annotations
 
-import os
+import io
 from pathlib import Path
 
+import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Create an isolated SQLite DB per test run and return a TestClient."""
-    db_file = tmp_path / "test_cmms.db"
+    """Isolated 7-Module SQLite DB per test."""
+    db_file = tmp_path / "test_cmms_v2.db"
     monkeypatch.setenv("CMMS_DB_PATH", str(db_file))
-
     from app.main import app
 
-    with TestClient(app) as test_client:
-        yield test_client
+    with TestClient(app) as c:
+        yield c
 
 
-def test_health_and_frontend_served(client: TestClient):
-    res = client.get("/health")
-    assert res.status_code == 200
-    assert res.json()["status"] == "ok"
+def test_module1_asset_hierarchy_bom_meters_and_qr(client: TestClient):
+    # ISO 14224 recursive hierarchy tree
+    tree = client.get("/api/assets/hierarchy")
+    assert tree.status_code == 200
+    assert tree.json()[0]["location_type"] == "Site"
 
-    html = client.get("/")
-    assert html.status_code == 200
-    assert "FactoryCore" in html.text
-
-
-def test_seed_data_and_dashboard_kpis(client: TestClient):
-    res = client.get("/api/dashboard")
-    assert res.status_code == 200
-    data = res.json()
-
-    assert data["assets"]["total"] == 10
-    assert data["assets"]["breakdown"] >= 1
-    assert data["work_orders"]["total"] >= 12
-    assert data["reliability"]["mttr_hours"] > 0
-    assert data["reliability"]["mtbf_hours"] > 0
-    assert 0.0 <= data["reliability"]["pm_compliance_pct"] <= 100.0
-    assert len(data["monthly_trends"]) == 6
-    assert data["inventory"]["total_parts"] == 10
-    assert data["inventory"]["out_of_stock_count"] >= 1
-
-
-def test_asset_crud_and_meter_update(client: TestClient):
-    # Create
-    payload = {
-        "asset_code": "PRESS-900",
-        "name": "Stamping Press 250T",
-        "name_th": "เครื่องปั๊มโลหะ 250 ตัน",
-        "category": "Machinery",
-        "location": "Line D - Stamping",
-        "criticality": "High",
-        "status": "Running",
-        "runtime_hours": 120.5,
-    }
-    res = client.post("/api/assets", json=payload)
-    assert res.status_code == 201
-    asset = res.json()
-    asset_id = asset["id"]
-    assert asset["asset_code"] == "PRESS-900"
-
-    # Duplicate code rejected
-    dup = client.post("/api/assets", json=payload)
-    assert dup.status_code == 409
-
-    # Update meter reading
-    meter = client.patch(f"/api/assets/{asset_id}/meter", json={"runtime_hours": 250.0})
-    assert meter.status_code == 200
-    assert meter.json()["runtime_hours"] == 250.0
-
-    # Detail view includes summary
-    detail = client.get(f"/api/assets/{asset_id}")
-    assert detail.status_code == 200
-    assert "summary" in detail.json()
-
-    # Delete
-    deleted = client.delete(f"/api/assets/{asset_id}")
-    assert deleted.status_code == 200
-    assert client.get(f"/api/assets/{asset_id}").status_code == 404
-
-
-def test_work_order_lifecycle_parts_and_inventory_integrity(client: TestClient):
+    # Real scannable QR SVG generated via segno
     assets = client.get("/api/assets").json()
-    target_asset = assets[0]
+    cnc = next(a for a in assets if a["asset_code"] == "CNC-001")
+    qr_res = client.get(f"/api/assets/{cnc['asset_id']}/qr.svg")
+    assert qr_res.status_code == 200
+    assert "<svg" in qr_res.text
 
-    # Create spare part with 10 pcs
-    part_res = client.post(
-        "/api/spare-parts",
-        json={
-            "part_number": "SP-TEST-001",
-            "name": "Test Bearing",
-            "category": "Bearings",
-            "quantity": 10,
-            "min_stock": 3,
-            "unit": "pcs",
-            "unit_cost": 500.0,
-        },
+    # Asset detail includes meters, BOM, and child sub-assemblies
+    detail = client.get(f"/api/assets/{cnc['asset_id']}").json()
+    assert len(detail["children"]) >= 1
+    assert len(detail["bom"]) >= 1
+    assert len(detail["meters"]) >= 1
+
+
+def test_module2_work_request_to_wo_state_machine_and_closed_lock(client: TestClient):
+    # Frictionless QR work request creation (public, no auth required)
+    req_res = client.post(
+        "/api/work-requests",
+        json={"asset_code": "CONV-001", "requester_name": "Line C Op", "symptom": "Roller jamming", "priority": "High"},
     )
-    assert part_res.status_code == 201
-    part = part_res.json()
+    assert req_res.status_code == 201
+    req_id = req_res.json()["request_id"]
 
-    # Create Emergency Work Order with asset status sync
-    wo_res = client.post(
-        "/api/work-orders",
-        json={
-            "title": "Emergency spindle vibration",
-            "asset_id": target_asset["id"],
-            "wo_type": "Emergency",
-            "priority": "Critical",
-            "status": "Open",
-            "labor_hours": 2.0,
-            "labor_rate": 400.0,
-            "sync_asset_status": True,
-        },
+    # Supervisor approves and converts WR -> WO
+    techs = client.get("/api/workforce/technicians").json()
+    conv = client.post(
+        f"/api/work-requests/{req_id}/convert",
+        json={"assigned_tech_id": techs[0]["tech_id"], "wo_type": "CM"},
     )
-    assert wo_res.status_code == 201
-    wo = wo_res.json()
-    assert wo["labor_cost"] == 800.0
-    assert wo["wo_number"].startswith("WO-")
+    assert conv.status_code == 201
+    wo_id = conv.json()["wo_id"]
 
-    # Verify asset synced to Breakdown
-    asset_after = client.get(f"/api/assets/{target_asset['id']}").json()
-    assert asset_after["status"] == "Breakdown"
-
-    # Issue 3 parts -> stock becomes 7, WO parts_cost becomes 1500
-    issue = client.post(
-        f"/api/work-orders/{wo['id']}/parts",
-        json={"spare_part_id": part["id"], "quantity": 3, "performed_by": "Tech A"},
+    # Log technician labor (wrench time + hourly rate snapshot)
+    lb = client.post(
+        f"/api/work-orders/{wo_id}/labor",
+        json={"tech_id": techs[0]["tech_id"], "hours_worked": 2.0, "notes": "Cleared jam"},
     )
-    assert issue.status_code == 201
-    wo_part_id = issue.json()["id"]
+    assert lb.status_code == 201
+    wo = client.get(f"/api/work-orders/{wo_id}").json()
+    assert wo["labor_cost"] == round(2.0 * techs[0]["hourly_rate"], 2)
 
-    part_check = client.get(f"/api/spare-parts/{part['id']}").json()
-    assert part_check["quantity"] == 7.0
-    assert len(part_check["transactions"]) == 2  # Opening IN + WO OUT
-
-    wo_detail = client.get(f"/api/work-orders/{wo['id']}").json()
-    assert wo_detail["parts_cost"] == 1500.0
-    assert wo_detail["total_cost"] == 2300.0
-
-    # Issuing more than available fails with 400
-    over = client.post(
-        f"/api/work-orders/{wo['id']}/parts",
-        json={"spare_part_id": part["id"], "quantity": 99},
+    # Move through state machine to Closed -> locks costs
+    closed = client.put(
+        f"/api/work-orders/{wo_id}",
+        json={"status": "Closed", "problem_code": "JAM", "cause_code": "DEBRIS", "action_code": "CLEAN"},
     )
-    assert over.status_code == 400
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "Closed"
 
-    # Cannot delete spare part while referenced in WO
-    del_part_fail = client.delete(f"/api/spare-parts/{part['id']}")
-    assert del_part_fail.status_code == 409
+    # Attempting to log more labor on Closed WO is rejected (400)
+    blocked = client.post(
+        f"/api/work-orders/{wo_id}/labor",
+        json={"tech_id": techs[0]["tech_id"], "hours_worked": 1.0},
+    )
+    assert blocked.status_code == 400
 
-    # Return part from WO restores stock to 10
-    ret = client.delete(f"/api/work-orders/{wo['id']}/parts/{wo_part_id}")
-    assert ret.status_code == 200
-    assert client.get(f"/api/spare-parts/{part['id']}").json()["quantity"] == 10.0
 
-    # Complete WO with asset sync -> asset returns to Running
-    upd = client.put(
-        f"/api/work-orders/{wo['id']}",
-        json={
-            "status": "Completed",
-            "downtime_hours": 3.5,
-            "resolution": "Replaced spindle bearing",
-            "sync_asset_status": True,
-        },
+def test_module3_pm_trigger_and_fail_auto_cm_loop(client: TestClient):
+    # Trigger a PM schedule manually
+    scheds = client.get("/api/pm/schedules").json()
+    time_pm = next(s for s in scheds if s["trigger_type"] == "Time")
+    trig = client.post(f"/api/pm/schedules/{time_pm['schedule_id']}/trigger")
+    assert trig.status_code == 201
+    wo_id = trig.json()["wo_id"]
+
+    # Fetch generated WO tasks & fail a Number task (out of standard range)
+    wo = client.get(f"/api/work-orders/{wo_id}").json()
+    num_task = next(tk for tk in wo["tasks"] if tk["input_type"] == "Number")
+    upd = client.patch(
+        f"/api/work-orders/{wo_id}/tasks/{num_task['task_id']}",
+        json={"input_value": "999", "is_completed": True, "auto_create_cm_on_fail": True},
     )
     assert upd.status_code == 200
-    assert upd.json()["completed_at"] != ""
-    assert client.get(f"/api/assets/{target_asset['id']}").json()["status"] == "Running"
+    res = upd.json()
+    assert res["is_abnormal"] == 1
+    assert res["auto_created_cm"] is not None
+    assert res["auto_created_cm"]["wo_number"].startswith("WO-")
+
+    # Calendar & Technician Load Leveling endpoint
+    cal = client.get("/api/pm/calendar")
+    assert cal.status_code == 200
+    assert "technician_load" in cal.json()
 
 
-def test_pm_schedule_generation_and_completion_sync(client: TestClient):
-    assets = client.get("/api/assets").json()
-    pm_res = client.post(
-        "/api/pm-plans",
-        json={
-            "title": "Weekly Filter Check",
-            "title_th": "ตรวจเช็คไส้กรองรายสัปดาห์",
-            "asset_id": assets[0]["id"],
-            "frequency": "Weekly",
-            "checklist": ["Check pressure gauge", "Clean mesh filter"],
-            "next_due_date": "2025-01-01",
-            "priority": "High",
-        },
+def test_module4_multi_warehouse_reserve_issue_return_and_tool_crib(client: TestClient):
+    parts = client.get("/api/parts").json()
+    bearing = next(p for p in parts if p["part_number"] == "SP-BRG-6205")
+    wh_id = bearing["balances"][0]["warehouse_id"]
+    orig_avail = bearing["qty_available"]
+
+    # Reserve 2 pcs -> available drops by 2, on_hand unchanged
+    r1 = client.post(
+        f"/api/parts/{bearing['part_id']}/transactions",
+        json={"warehouse_id": wh_id, "tx_type": "Reserve", "qty": 2, "reference": "PM-RESERVE"},
     )
-    assert pm_res.status_code == 201
-    pm = pm_res.json()
-    assert pm["due_status"] == "overdue"
+    assert r1.status_code == 201
+    assert r1.json()["qty_available"] == orig_avail - 2
 
-    # Generate WO from PM
-    gen = client.post(f"/api/pm-plans/{pm['id']}/generate-wo")
-    assert gen.status_code == 201
-    wo_id = gen.json()["work_order_id"]
-
-    wo = client.get(f"/api/work-orders/{wo_id}").json()
-    assert wo["wo_type"] == "Preventive"
-    assert len(wo["checklist"]) == 2
-
-    # Complete generated PM WO -> updates PM last_completed_date
-    done = client.put(f"/api/work-orders/{wo_id}", json={"status": "Completed"})
-    assert done.status_code == 200
-    pm_after = client.get(f"/api/pm-plans/{pm['id']}").json()
-    assert pm_after["last_completed_date"] != ""
-
-    # Bulk generate due PMs endpoint works cleanly
-    bulk = client.post("/api/pm-plans/generate-due?days_ahead=7")
-    assert bulk.status_code == 201
-    assert "generated_count" in bulk.json()
-
-
-def test_spare_part_stock_movements(client: TestClient):
-    parts = client.get("/api/spare-parts").json()
-    part_id = parts[0]["id"]
-    orig_qty = parts[0]["quantity"]
-
-    # Stock IN
-    r_in = client.post(
-        f"/api/spare-parts/{part_id}/stock",
-        json={"tx_type": "IN", "quantity": 5, "reference": "PO-101"},
+    # Issue 2 pcs -> consumes reserved first
+    r2 = client.post(
+        f"/api/parts/{bearing['part_id']}/transactions",
+        json={"warehouse_id": wh_id, "tx_type": "Issue", "qty": 2, "reference": "WO-ISSUE"},
     )
-    assert r_in.status_code == 200
-    assert r_in.json()["quantity"] == orig_qty + 5
+    assert r2.status_code == 201
+    assert r2.json()["qty_on_hand"] == bearing["qty_on_hand"] - 2
 
-    # Stock OUT
-    r_out = client.post(
-        f"/api/spare-parts/{part_id}/stock",
-        json={"tx_type": "OUT", "quantity": 2, "reference": "REQ-202"},
+    # Tool Crib borrow & return
+    tool = next(p for p in parts if p["is_tool"])
+    twh = tool["balances"][0]["warehouse_id"]
+    tb = client.post(
+        f"/api/parts/{tool['part_id']}/transactions",
+        json={"warehouse_id": twh, "tx_type": "ToolBorrow", "qty": 1, "reference": "TECH-001"},
     )
-    assert r_out.status_code == 200
-    assert r_out.json()["quantity"] == orig_qty + 3
+    assert tb.status_code == 201
 
-    # Exact physical count ADJUST
-    r_adj = client.post(
-        f"/api/spare-parts/{part_id}/stock",
-        json={"tx_type": "ADJUST", "quantity": 15, "reference": "CYCLE-COUNT"},
+
+def test_module5_workforce_vendors_and_ptw_loto(client: TestClient):
+    assert len(client.get("/api/workforce/technicians").json()) >= 4
+    assert len(client.get("/api/workforce/vendors").json()) >= 3
+    permits = client.get("/api/workforce/permits").json()
+    pending = next(p for p in permits if p["status"] == "Pending")
+
+    # Approve & Activate PTW
+    act = client.patch(f"/api/workforce/permits/{pending['permit_id']}", json={"status": "Active"})
+    assert act.status_code == 200
+    assert act.json()["status"] == "Active"
+
+
+def test_module6_exact_kpi_formulas_andon_and_excel_xlsx_export(client: TestClient):
+    dash = client.get("/api/dashboard").json()
+    rel = dash["reliability"]
+    assert rel["mtbf_hours"] > 0
+    assert rel["mttr_hours"] > 0
+    # Verify exact Availability formula: MTBF / (MTBF + MTTR) * 100
+    expected_avail = round((rel["mtbf_hours"] / (rel["mtbf_hours"] + rel["mttr_hours"])) * 100.0, 2)
+    assert rel["availability_pct"] == expected_avail
+
+    # Andon TV Board endpoint
+    andon = client.get("/api/andon")
+    assert andon.status_code == 200
+    assert len(andon.json()["lines"]) >= 3
+
+    # Native Excel (.xlsx) export validation via openpyxl
+    xlsx = client.get("/api/export/work-orders.xlsx")
+    assert xlsx.status_code == 200
+    assert "spreadsheetml" in xlsx.headers["content-type"]
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx.content))
+    ws = wb.active
+    assert ws.max_row >= 10
+    assert ws.cell(1, 1).value == "WO #"
+
+
+def test_module7_rbac_auth_line_erp_and_iot_pdm_auto_trigger(client: TestClient):
+    # Real login with PBKDF2 password & Bearer token
+    login = client.post("/api/auth/login", json={"username": "operator1", "password": "cmms1234"})
+    assert login.status_code == 200
+    op_token = login.json()["access_token"]
+    assert login.json()["user"]["role"] == "Requester"
+
+    # RBAC Enforcement: Requester cannot create Admin users (403)
+    denied = client.post(
+        "/api/admin/users",
+        headers={"Authorization": f"Bearer {op_token}"},
+        json={"username": "hacker", "full_name": "Nope", "password": "secret", "role": "Admin"},
     )
-    assert r_adj.status_code == 200
-    assert r_adj.json()["quantity"] == 15.0
+    assert denied.status_code == 403
+
+    # IIoT Telemetry exceeding Condition threshold -> auto-triggers PdM Work Order!
+    iot = client.post(
+        "/api/integrations/iot/telemetry",
+        json={"asset_code": "CNC-001-SPDL", "meter_type": "Vibration", "value": 5.8, "unit": "mm/s"},
+    )
+    assert iot.status_code == 200
+    data = iot.json()
+    assert len(data["triggered_work_orders"]) == 1
+    assert data["triggered_work_orders"][0]["wo_type"] == "PdM"
+
+    # LINE test DryRun & ERP Cost Summary
+    line_res = client.post("/api/integrations/line/test", json={"message": "Unit test alert"})
+    assert line_res.status_code == 200
+    erp = client.get("/api/integrations/erp/cost-summary")
+    assert erp.status_code == 200
+    assert len(erp.json()["cost_centers"]) >= 3

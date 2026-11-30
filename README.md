@@ -1,61 +1,42 @@
-# FactoryCore CMMS — Industrial Factory Maintenance Management System
+# FactoryCore CMMS v2.0 — 7-Module Industrial Architecture
 
-โปรแกรม **CMMS (Computerized Maintenance Management System)** สำหรับโรงงานอุตสาหกรรม พัฒนาด้วย **Python FastAPI + SQLite + Modern Web UI** รองรับการทำงานแบบ Offline บนเครือข่ายภายในโรงงาน (LAN) และสลับภาษา **ไทย / อังกฤษ (TH/EN)** ได้ทันที
+ซอฟต์แวร์ **CMMS (Computerized Maintenance Management System)** ระดับโรงงานอุตสาหกรรม พัฒนาตามโครงสร้างมาตรฐาน **7 โมดูล (7-Module Architecture)** ด้วย **Python FastAPI + SQLite (ISO 14224) + Bilingual Web UI (TH/EN)**
 
-## ฟีเจอร์หลัก (Core Modules)
+ดูรายละเอียดสถาปัตยกรรมเต็มได้ที่ [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
-1. **แดชบอร์ด KPI ซ่อมบำรุง (KPI Dashboard)**
-   - แสดงค่า **Asset Availability %**, **Active / Overdue Work Orders**, **PM Compliance %**, **MTTR**, **MTBF**, และ **ต้นทุนซ่อมบำรุงรวม (ค่าแรง + ค่าอะไหล่)**
-   - กราฟ SVG แนวโน้มค่าใช้จ่ายซ่อมบำรุงและ Downtime ย้อนหลัง 6 เดือน + สถานะเครื่องจักรและสถิติ Failure Code
-   - แผงแจ้งเตือน **แผน PM เกินกำหนด / ใกล้ถึงกำหนด** (กดออกใบงานได้ทันที) และ **อะไหล่ใกล้หมด / หมดสต็อก** (กดรับเข้าคลังได้ทันที)
-2. **ใบงานแจ้งซ่อม (Work Orders — CM / PM / Emergency / Inspection)**
-   - สร้างและติดตามสถานะใบงาน (`Open → In Progress → Waiting Parts → Completed → Closed`)
-   - คำนวณค่าแรงช่าง (`Labor Hours × Labor Rate`) และเบิกใช้อะไหล่จากคลังพร้อมตัดสต็อกอัตโนมัติ (คืนสต็อกอัตโนมัติเมื่อยกเลิกรายการ)
-   - รองรับ Checklist ตรวจเช็คหน้างาน, บันทึก Failure Code / Root Cause / Resolution, อัปเดตสถานะเครื่องจักรอัตโนมัติ, **พิมพ์ใบงาน (Print Job Card)** และส่งออก CSV
-3. **ทะเบียนเครื่องจักรและอุปกรณ์ (Asset Registry)**
-   - เก็บข้อมูลจำเพาะเครื่องจักร (Brand, Model, S/N, Install Date, Warranty, Location/Line, Criticality, Status, Runtime Hours)
-   - อัปเดตชั่วโมงเดินเครื่อง (Meter Reading), ดูประวัติใบงานซ่อมและแผน PM ของแต่ละเครื่อง, และพิมพ์บัตรทะเบียนเครื่องจักร
-4. **แผนบำรุงรักษาเชิงป้องกัน (PM Schedules)**
-   - ตั้งรอบการตรวจเช็ค (`Daily`, `Weekly`, `Bi-Weekly`, `Monthly`, `Quarterly`, `Semi-Annual`, `Annual`, `Custom`) พร้อม Checklist
-   - กดสร้างใบงาน PM รายแผน หรือสร้างใบงานทั้งหมดที่ถึงกำหนดใน 7 วันด้วยคลิกเดียว พร้อมเลื่อนรอบ `Next Due Date` อัตโนมัติ
-5. **คลังอะไหล่และสต็อก (Spare Parts Inventory)**
-   - ควบคุมยอดคงเหลือ, Min Stock (จุดสั่งซื้อขั้นต่ำ), ตำแหน่งจัดเก็บ (Bin/Rack), มูลค่าคลังอะไหล่
-   - บันทึก **รับเข้า (IN) / เบิกออก (OUT) / ปรับยอดตรวจนับจริง (ADJUST)** พร้อมสมุดบัญชีประวัติรับ-จ่ายอะไหล่ (Stock Ledger)
-6. **REST API มาตรฐาน (OpenAPI / Swagger)**
-   - เปิดเอกสารและทดสอบ API ได้ที่ `http://127.0.0.1:8000/docs` สำหรับต่อยอดเชื่อมระบบ ERP, SCADA หรือเซ็นเซอร์ IoT
+## 7 โมดูลหลักที่พัฒนาครบถ้วน
+
+| โมดูล | ชื่อโมดูล | ความสามารถหลัก |
+|---|---|---|
+| **Module 1** | Asset & Location Management | โครงสร้าง ISO 14224 (`Site → Area → Line → Machine → Sub-assembly → Component`), Criticality `A/B/C`, สร้าง/พิมพ์ **QR Code SVG**, Asset BOM, Multi-Meters, Manuals |
+| **Module 2** | Work Order Management (Hub) | State Machine 7 สถานะ (`Requested → Approved → Assigned → In Progress → On Hold → Completed → Closed`), แยกฟอร์ม **Work Request (QR Scan)** จาก **Work Order**, แยก Downtime / Wrench Time, รหัส RCA (`Problem → Cause → Action`), Labor Logs (Rate Snapshot), **Fail → Auto CM**, ล็อกต้นทุนเมื่อปิดงาน |
+| **Module 3** | PM & Scheduling | แม่แบบ Checklist (`Checkbox`, `Number` มี Min/Max, `Text`, `Photo`), Trigger 3 รูปแบบ (**Time Fixed/Floating**, **Meter**, **Condition/PdM**), ปฏิทิน PM & Load Leveling |
+| **Module 4** | Spare Parts & Inventory | หลายคลังจัดเก็บ (`warehouses` + `inventory_balances`), ยอด `On Hand / Reserved / Available`, จอง-ตัดเบิก-คืนผูก WO, **Tool Crib** ยืม-คืนเครื่องมือพิเศษ, แจ้งเตือน Reorder Point |
+| **Module 5** | Workforce & Vendors | **Skill Matrix**, ตารางกะและอัตราค่าแรงช่าง, ทะเบียนผู้รับเหมา (**Vendor SLA / AMC**), ใบอนุญาตทำงานปลอดภัย (**PTW / LOTO**) |
+| **Module 6** | KPI, Analytics & Dashboard | สูตรมาตรฐาน **MTBF**, **MTTR**, **Availability**, **PM Compliance**, ต้นทุนแยก **Cost Center**, จอ **Andon TV Board** เรียลไทม์, ส่งออก **Excel (`.xlsx`)** ทุกตาราง |
+| **Module 7** | Security, Admin & Integration | **RBAC 5 สิทธิ์** (`Admin`, `Supervisor`, `Technician`, `Storekeeper`, `Requester`), **LINE Messaging API**, **IIoT / MQTT / PLC Telemetry & Simulator**, **ERP Webhook & Cost Summary** |
 
 ## วิธีเริ่มต้นใช้งาน (Quick Start)
 
-### วิธีที่ 1: ดับเบิลคลิกไฟล์ `start.bat` (Windows)
-คลิกที่ `start.bat` เพื่อเปิดเซิร์ฟเวอร์และหน้าเว็บอัตโนมัติที่ `http://127.0.0.1:8000`
-
-### วิธีที่ 2: รันผ่าน Terminal (PowerShell)
+### 1. รันเซิร์ฟเวอร์ (Windows)
+ดับเบิลคลิก `start.bat` หรือรันผ่าน PowerShell:
 ```powershell
-# เปิดใช้งานเซิร์ฟเวอร์
-.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-จากนั้นเปิดเบราว์เซอร์ไปที่:
 - **หน้าโปรแกรม CMMS**: http://127.0.0.1:8000
-- **เอกสาร REST API (Swagger UI)**: http://127.0.0.1:8000/docs
+- **จอ Andon TV Board**: http://127.0.0.1:8000/?view=andon
+- **สแกน QR แจ้งซ่อมหน้าเครื่อง (ไม่ต้องล็อกอิน)**: http://127.0.0.1:8000/?qr=CNC-001
+- **เอกสาร REST API (Swagger)**: http://127.0.0.1:8000/docs
 
-## การรันชุดทดสอบอัตโนมัติ (Automated Tests)
+### 2. บัญชีทดสอบ RBAC (Demo Password: `cmms1234`)
+`admin` (Admin) · `supervisor` (Supervisor) · `tech1` (Technician) · `store1` (Storekeeper) · `operator1` (Requester)
+
+### 3. เชื่อมต่อ MQTT Broker จริง (Optional IIoT Bridge)
+```powershell
+.venv\Scripts\python.exe scripts/mqtt_bridge.py
+```
+
+### 4. รันชุดทดสอบอัตโนมัติ (Automated Tests)
 ```powershell
 .venv\Scripts\python.exe -m pytest -v
-```
-
-## โครงสร้างโปรเจกต์
-```text
-CMMS/
-├── app/
-│   ├── main.py               # FastAPI App + Static SPA + Lifespan Init
-│   ├── database.py           # SQLite Schema & WAL Connection Manager
-│   ├── seed.py               # ข้อมูลจำลองโรงงานอุตสาหกรรม (Seed Data)
-│   ├── schemas.py            # Pydantic v2 Validation Models
-│   ├── routers/              # REST API Endpoints (dashboard, assets, work_orders, pm_plans, spare_parts)
-│   └── static/               # Modern Bilingual Web UI (HTML, CSS, Vanilla JS + Offline SVG Charts)
-├── data/cmms.db              # ฐานข้อมูล SQLite (สร้างอัตโนมัติเมื่อรันครั้งแรก)
-├── tests/test_api.py         # ชุดทดสอบ API และ Business Logic
-├── start.bat                 # ตัวเปิดโปรแกรมแบบ 1-Click สำหรับ Windows
-├── pyproject.toml
-└── requirements.txt
 ```

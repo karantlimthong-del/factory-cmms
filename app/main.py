@@ -1,4 +1,4 @@
-"""FactoryCore CMMS FastAPI application entrypoint."""
+"""FactoryCore CMMS v2.0 — 7-Module Enterprise Industrial CMMS FastAPI Entrypoint."""
 
 from __future__ import annotations
 
@@ -10,7 +10,15 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routers import assets, dashboard, pm_plans, spare_parts, work_orders
+from app.routers import (
+    admin,
+    assets,
+    dashboard,
+    pm_plans,
+    spare_parts,
+    work_orders,
+    workforce,
+)
 from app.seed import seed_if_empty
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -18,24 +26,33 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite schema and populate realistic industrial demo data if empty."""
+    """Initialize 7-Module SQLite schema and populate factory demo dataset on first boot."""
     init_db()
     seed_if_empty()
     yield
 
 
 app = FastAPI(
-    title="FactoryCore CMMS API",
-    description="Industrial Computerized Maintenance Management System (REST API)",
-    version="1.0.0",
+    title="FactoryCore CMMS v2.0 — 7-Module Architecture",
+    description=(
+        "Enterprise Industrial CMMS implementing 7 Core Modules: "
+        "(1) Asset & Location ISO 14224, (2) Work Order Hub & QR Requests, "
+        "(3) PM & PdM Auto-Trigger Engine, (4) Multi-Warehouse Spare Parts & Tool Crib, "
+        "(5) Workforce, Vendors & PTW/LOTO, (6) KPI Analytics, Andon TV Board & Excel Export, "
+        "(7) RBAC Security, LINE Messaging, IIoT/MQTT & ERP Integration."
+    ),
+    version="2.0.0",
     lifespan=lifespan,
 )
 
-app.include_router(dashboard.router)
+# Register all 7 module routers
 app.include_router(assets.router)
 app.include_router(work_orders.router)
 app.include_router(pm_plans.router)
 app.include_router(spare_parts.router)
+app.include_router(workforce.router)
+app.include_router(dashboard.router)
+app.include_router(admin.router)
 
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -43,11 +60,16 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.get("/health", tags=["Health"])
 def health_check() -> dict:
-    """Service liveness endpoint."""
-    return {"status": "ok", "service": "FactoryCore CMMS", "version": "1.0.0"}
+    """Service liveness & architecture summary endpoint."""
+    return {
+        "status": "ok",
+        "service": "FactoryCore CMMS",
+        "version": "2.0.0",
+        "modules": 7,
+    }
 
 
 @app.get("/", include_in_schema=False)
 def serve_index() -> FileResponse:
-    """Serve the bilingual TH/EN Single Page Application."""
+    """Serve the 7-Module bilingual TH/EN SPA (supports /?qr=ASSET_CODE and /?view=andon)."""
     return FileResponse(str(STATIC_DIR / "index.html"))
