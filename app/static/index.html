@@ -7,7 +7,124 @@
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
-  <div class="app-shell" id="appShell">
+  <!-- Full-Screen Industrial Login Page -->
+  <section class="login-screen" id="loginScreen" hidden>
+    <div class="login-shell">
+      <!-- Left Brand & Plant Info Panel -->
+      <div class="login-hero">
+        <div class="login-hero-top">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="38" height="38" fill="none">
+              <rect x="2" y="2" width="28" height="28" rx="7" fill="url(#fcLoginGrad)" />
+              <path d="M16 8.5a7.5 7.5 0 1 0 7.5 7.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M16 11.5v4.5l3.2 2" stroke="#93c5fd" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="22.5" cy="9.5" r="2.2" fill="#34d399" />
+              <defs>
+                <linearGradient id="fcLoginGrad" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#3b82f6" />
+                  <stop offset="1" stop-color="#1e293b" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <div>
+            <div class="login-brand-name">FactoryCore CMMS <span class="brand-ver">v2.0</span></div>
+            <div class="login-brand-sub" data-i18n="brand.sub">สถาปัตยกรรม CMMS 7 โมดูล</div>
+          </div>
+        </div>
+
+        <h2 class="login-hero-title" data-i18n="login.heroTitle">ระบบบริหารงานซ่อมบำรุงโรงงานอุตสาหกรรมครบวงจร</h2>
+        <p class="login-hero-desc" data-i18n="login.heroDesc">
+          จัดการโครงสร้างเครื่องจักรมาตรฐาน ISO 14224, ใบสั่งงาน 7 สถานะ, แผน PM/PdM อัตโนมัติ, คลังอะไหล่, ช่างและ PTW/LOTO พร้อมจอ Andon และวิเคราะห์ MTBF/MTTR แบบเรียลไทม์
+        </p>
+
+        <div class="login-feature-pills">
+          <span>M1 · ISO 14224 & QR</span>
+          <span>M2 · Work Order Hub</span>
+          <span>M3 · PM / PdM Auto</span>
+          <span>M4 · Multi-Warehouse</span>
+          <span>M5 · Skill & LOTO</span>
+          <span>M6 · Andon & Excel</span>
+          <span>M7 · RBAC · LINE · IIoT</span>
+        </div>
+
+        <div class="login-shopfloor-box">
+          <div class="login-shopfloor-title" data-i18n="login.shopfloorTitle">พนักงานหน้างานต้องการแจ้งเครื่องจักรเสียด่วน?</div>
+          <div class="login-shopfloor-sub" data-i18n="login.shopfloorSub">แจ้งซ่อมหรือสแกน QR หน้าเครื่องได้ทันทีโดยไม่ต้องเข้าสู่ระบบ</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="btn btn-warning btn-sm" id="loginQuickReqBtn">⚡ <span data-i18n="login.reportNoLogin">แจ้งซ่อมด่วน (ไม่ต้องล็อกอิน)</span></button>
+            <button type="button" class="btn btn-secondary btn-sm" id="loginOpenAndonBtn" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.22)">📺 <span data-i18n="nav.andon">จอ Andon โรงงาน</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sign-In Form Card -->
+      <div class="login-card">
+        <div class="login-card-top">
+          <div>
+            <h1 class="login-title" data-i18n="login.title">เข้าสู่ระบบ</h1>
+            <p class="login-subtitle" data-i18n="login.subtitle">ลงชื่อเข้าใช้ด้วยบัญชีผู้ใช้งานตามสิทธิ์ RBAC ของคุณ</p>
+          </div>
+          <div class="lang-toggle" id="loginLangToggle" role="group" aria-label="Language toggle">
+            <button type="button" class="lang-btn active" data-lang="th">ไทย</button>
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="login-error" id="loginError" hidden></div>
+
+        <form id="mainLoginForm" class="login-form">
+          <div class="form-field">
+            <label class="form-label" for="loginUsername" data-i18n="login.username">ชื่อผู้ใช้งาน (Username)</label>
+            <input id="loginUsername" name="username" class="input login-input" autocomplete="username" required placeholder="admin / supervisor / tech1..." />
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="loginPassword" data-i18n="login.password">รหัสผ่าน (Password)</label>
+            <div class="password-wrap">
+              <input id="loginPassword" name="password" type="password" class="input login-input" autocomplete="current-password" required placeholder="••••••••" />
+              <button type="button" class="pw-toggle-btn" id="pwToggleBtn" aria-label="Show/hide password" title="Show/Hide">👁</button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary login-submit-btn" id="loginSubmitBtn">
+            <span data-i18n="login.submit">เข้าสู่ระบบ CMMS</span> →
+          </button>
+        </form>
+
+        <div class="login-demo-section">
+          <div class="login-demo-header">
+            <span data-i18n="login.demoTitle">บัญชีทดสอบ RBAC (คลิกเพื่อกรอกอัตโนมัติ)</span>
+            <span class="mono-code" style="font-size:11px">pw: cmms1234</span>
+          </div>
+          <div class="login-demo-grid" id="loginDemoGrid">
+            <button type="button" class="demo-acct-btn" data-demo-user="admin">
+              <strong>admin</strong>
+              <span class="pill pill-red" style="font-size:10px;padding:1px 6px">Admin</span>
+            </button>
+            <button type="button" class="demo-acct-btn" data-demo-user="supervisor">
+              <strong>supervisor</strong>
+              <span class="pill pill-purple" style="font-size:10px;padding:1px 6px">Supervisor</span>
+            </button>
+            <button type="button" class="demo-acct-btn" data-demo-user="tech1">
+              <strong>tech1</strong>
+              <span class="pill pill-blue" style="font-size:10px;padding:1px 6px">Technician</span>
+            </button>
+            <button type="button" class="demo-acct-btn" data-demo-user="store1">
+              <strong>store1</strong>
+              <span class="pill pill-amber" style="font-size:10px;padding:1px 6px">Storekeeper</span>
+            </button>
+            <button type="button" class="demo-acct-btn" data-demo-user="operator1">
+              <strong>operator1</strong>
+              <span class="pill pill-gray" style="font-size:10px;padding:1px 6px">Requester</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="app-shell" id="appShell" hidden>
     <!-- Sidebar Navigation (7-Module Architecture) -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand">
@@ -126,10 +243,15 @@
             <span data-i18n="action.quickReq">แจ้งซ่อมด่วน (WR)</span>
           </button>
 
-          <button class="user-pill" id="userSessionBtn" title="Switch Role / Sign In">
+          <button class="user-pill" id="userSessionBtn" title="Account & RBAC Permissions">
             <span class="user-role-dot"></span>
             <span id="currentUserName">Admin</span>
             <span class="pill pill-blue" id="currentUserRole" style="font-size:10.5px;padding:1px 7px">Admin</span>
+          </button>
+
+          <button class="btn btn-secondary btn-sm" id="logoutBtn" title="Sign Out">
+            <span>⎋</span>
+            <span data-i18n="action.logout">ออกจากระบบ</span>
           </button>
 
           <div class="lang-toggle" id="langToggle" role="group" aria-label="Language toggle">

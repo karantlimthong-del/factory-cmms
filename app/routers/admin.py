@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from app.database import db_session
 from app.schemas import (
@@ -20,6 +20,7 @@ from app.schemas import (
 from app.security import (
     ROLE_PERMISSIONS,
     create_access_token,
+    decode_access_token,
     get_current_user,
     hash_password,
     require_roles,
@@ -63,6 +64,33 @@ def login(payload: LoginRequest) -> dict:
 def get_me(user: dict = Depends(get_current_user)) -> dict:
     """Return currently active authenticated user and RBAC permissions."""
     return user
+
+
+@router.get("/api/auth/session")
+def check_auth_session(authorization: str | None = Header(default=None)) -> dict:
+    """Strict session check for the Login Page: requires a valid Bearer token (returns 401 otherwise)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = authorization[7:].strip()
+    payload = decode_access_token(token)
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT user_id, username, full_name, email, role, is_active FROM users WHERE user_id = ? AND is_active = 1",
+            (int(payload["uid"]),),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=401, detail="User account not found or inactive.")
+    u = dict(row)
+    u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
+    return u
+
+
+@router.post("/api/auth/logout")
+def logout() -> dict:
+    """Acknowledge client sign-out."""
+    return {"logged_out": True}
 
 
 # ── RBAC User Management ──────────────────────────────────────────────────────

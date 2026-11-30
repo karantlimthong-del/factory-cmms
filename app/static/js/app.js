@@ -23,32 +23,141 @@ const App = {
     this.initTheme();
     applyStaticI18n();
     this.bindGlobalEvents();
-    await this.loadCurrentUser();
+    this.bindLoginEvents();
 
     const params = new URLSearchParams(window.location.search);
     const qrCode = params.get("qr");
     const viewParam = params.get("view");
 
-    if (viewParam && ["dashboard", "andon", "work-orders", "assets", "pm-plans", "spare-parts", "workforce", "admin"].includes(viewParam)) {
-      await this.navigate(viewParam);
-    } else {
-      await this.navigate("dashboard");
+    // Check strict Bearer session first
+    const authenticated = await this.verifySession();
+
+    if (authenticated) {
+      this.showAppShell();
+      if (viewParam && ["dashboard", "andon", "work-orders", "assets", "pm-plans", "spare-parts", "workforce", "admin"].includes(viewParam)) {
+        await this.navigate(viewParam);
+      } else {
+        await this.navigate("dashboard");
+      }
+      if (qrCode) await this.openWorkRequestModal(qrCode);
+      return;
     }
 
+    // Allow Andon TV Board directly for wall monitors (/?view=andon)
+    if (viewParam === "andon") {
+      this.showAppShell();
+      document.getElementById("currentUserName").textContent = "TV Display";
+      document.getElementById("currentUserRole").textContent = "Guest";
+      await this.navigate("andon");
+      return;
+    }
+
+    // Otherwise display full-screen Login Page (with optional QR Quick Report overlay if ?qr= scanned!)
+    this.showLoginScreen();
     if (qrCode) {
       await this.openWorkRequestModal(qrCode);
     }
   },
 
-  /* ── Session & Theme ───────────────────────────────────────────────────── */
-  async loadCurrentUser() {
+  /* ── Session, Login Screen & Logout ────────────────────────────────────── */
+  async verifySession() {
+    const token = localStorage.getItem("cmms_token");
+    if (!token) return false;
     try {
-      this.currentUser = await API.getMe();
+      this.currentUser = await API.checkSession();
       document.getElementById("currentUserName").textContent = this.currentUser.username;
       document.getElementById("currentUserRole").textContent = this.currentUser.role;
+      return true;
     } catch {
       localStorage.removeItem("cmms_token");
+      this.currentUser = null;
+      return false;
     }
+  },
+
+  showLoginScreen() {
+    clearInterval(this.andonTimer);
+    this.andonTimer = null;
+    document.getElementById("appShell").hidden = true;
+    document.getElementById("loginScreen").hidden = false;
+    document.getElementById("loginError").hidden = true;
+    setTimeout(() => document.getElementById("loginUsername")?.focus(), 50);
+  },
+
+  showAppShell() {
+    document.getElementById("loginScreen").hidden = true;
+    document.getElementById("appShell").hidden = false;
+  },
+
+  async signOut() {
+    try { await API.logout(); } catch { /* ignore */ }
+    localStorage.removeItem("cmms_token");
+    localStorage.removeItem("cmms_demo_role");
+    this.currentUser = null;
+    this.closeModal();
+    this.showLoginScreen();
+    showToast(t("login.loggedOut"), "info");
+  },
+
+  bindLoginEvents() {
+    const form = document.getElementById("mainLoginForm");
+    const errBox = document.getElementById("loginError");
+    const pwInput = document.getElementById("loginPassword");
+    const pwToggle = document.getElementById("pwToggleBtn");
+
+    pwToggle.onclick = () => {
+      pwInput.type = pwInput.type === "password" ? "text" : "password";
+    };
+
+    document.getElementById("loginLangToggle").addEventListener("click", (e) => {
+      const btn = e.target.closest(".lang-btn");
+      if (btn?.dataset.lang) this.setLanguage(btn.dataset.lang);
+    });
+
+    document.getElementById("loginQuickReqBtn").onclick = () => this.openWorkRequestModal(null);
+    document.getElementById("loginOpenAndonBtn").onclick = async () => {
+      this.showAppShell();
+      document.getElementById("currentUserName").textContent = "TV Display";
+      document.getElementById("currentUserRole").textContent = "Guest";
+      await this.navigate("andon");
+    };
+
+    document.getElementById("loginDemoGrid").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-demo-user]");
+      if (!btn) return;
+      document.getElementById("loginUsername").value = btn.dataset.demoUser;
+      document.getElementById("loginPassword").value = "cmms1234";
+      errBox.hidden = true;
+    });
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      errBox.hidden = true;
+      const submitBtn = document.getElementById("loginSubmitBtn");
+      submitBtn.disabled = true;
+      try {
+        const u = document.getElementById("loginUsername").value.trim();
+        const p = document.getElementById("loginPassword").value;
+        const r = await API.login(u, p);
+        localStorage.setItem("cmms_token", r.access_token);
+        localStorage.removeItem("cmms_demo_role");
+        this.currentUser = r.user;
+        document.getElementById("currentUserName").textContent = r.user.username;
+        document.getElementById("currentUserRole").textContent = r.user.role;
+        this.showAppShell();
+        showToast(`Welcome, ${r.user.full_name} (${r.user.role})`, "success");
+        await this.navigate("dashboard");
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+  },
+
+  async loadCurrentUser() {
+    await this.verifySession();
   },
 
   initTheme() {
@@ -71,7 +180,9 @@ const App = {
     localStorage.setItem("cmms_lang", lang);
     applyStaticI18n();
     this.updateHeaderTitle();
-    this.renderCurrentView(true);
+    if (!document.getElementById("appShell").hidden) {
+      this.renderCurrentView(true);
+    }
   },
 
   updateHeaderTitle() {
@@ -213,6 +324,7 @@ const App = {
     document.getElementById("refreshBtn").onclick = () => this.renderCurrentView(true);
     document.getElementById("quickRequestBtn").onclick = () => this.openWorkRequestModal(null);
     document.getElementById("userSessionBtn").onclick = () => this.openAuthModal();
+    document.getElementById("logoutBtn").onclick = () => this.signOut();
 
     document.getElementById("modalCloseBtn").onclick = () => this.closeModal();
     document.getElementById("modalOverlay").addEventListener("click", (e) => {
@@ -405,56 +517,30 @@ const App = {
   },
   closeModal() { document.getElementById("modalOverlay").hidden = true; },
 
-  /* ── MODULE 7: RBAC LOGIN & QUICK ROLE SWITCHER ────────────────────────── */
+  /* ── MODULE 7: ACCOUNT PROFILE & SWITCH USER MODAL ─────────────────────── */
   openAuthModal() {
-    const roles = ["Admin", "Supervisor", "Technician", "Storekeeper", "Requester"];
-    const curRole = this.currentUser?.role || "Admin";
+    const u = this.currentUser;
+    const perms = (u?.permissions || []).map((p) => `<span class="pill pill-info" style="font-size:11px">${esc(p)}</span>`).join(" ");
     this.openModal({
-      title: "🛡 RBAC User Session & Sign In",
-      subtitle: `Signed in as: ${this.currentUser?.full_name || "Admin"} (${curRole})`,
+      title: "🛡 Active User Session & RBAC Permissions",
+      subtitle: u ? `${u.full_name} (${u.username}) — Role: ${u.role}` : "Guest Display Mode (Not Signed In)",
       size: "modal-sm",
       body: `
         <div class="detail-section">
-          <div class="detail-section-title">Quick Demo Role Switcher (Test RBAC Permissions)</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${roles.map((r) => `<button type="button" class="btn ${curRole === r ? "btn-primary" : "btn-secondary"} btn-xs" data-switch-role="${r}">${r}</button>`).join("")}
-          </div>
+          <div class="detail-section-title">Granted RBAC Permissions</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">${perms || `<span style="color:var(--text-muted)">Read-only Guest / Public QR Access</span>`}</div>
         </div>
-        <form id="loginForm" class="form-grid">
-          <div class="form-field full"><label class="form-label">Username (admin / supervisor / tech1 / store1 / operator1)</label><input name="username" class="input" required value="admin" /></div>
-          <div class="form-field full"><label class="form-label">Password (demo: cmms1234)</label><input name="password" type="password" class="input" required value="cmms1234" /></div>
-        </form>
+        <p style="font-size:12.5px;color:var(--text-muted);margin:0">
+          Sign out to return to the full-screen Login Page or switch to another RBAC role account.
+        </p>
       `,
       footer: `
         <button class="btn btn-secondary" id="authCancel">Close</button>
-        <button class="btn btn-primary" id="authLoginBtn">Sign In</button>
+        <button class="btn btn-danger" id="authSignOutBtn">⎋ ${esc(t("action.logout"))}</button>
       `,
     });
     document.getElementById("authCancel").onclick = () => this.closeModal();
-    document.querySelectorAll("[data-switch-role]").forEach((btn) => {
-      btn.onclick = async () => {
-        localStorage.removeItem("cmms_token");
-        localStorage.setItem("cmms_demo_role", btn.dataset.switchRole);
-        await this.loadCurrentUser();
-        showToast(`Switched active RBAC role to ${btn.dataset.switchRole}`, "info");
-        this.closeModal();
-        await this.renderCurrentView(false);
-      };
-    });
-    document.getElementById("authLoginBtn").onclick = async () => {
-      const fd = new FormData(document.getElementById("loginForm"));
-      try {
-        const r = await API.login(fd.get("username"), fd.get("password"));
-        localStorage.setItem("cmms_token", r.access_token);
-        localStorage.removeItem("cmms_demo_role");
-        await this.loadCurrentUser();
-        showToast(`Welcome, ${r.user.full_name} (${r.user.role})`, "success");
-        this.closeModal();
-        await this.renderCurrentView(false);
-      } catch (err) {
-        showToast(err.message, "error");
-      }
-    };
+    document.getElementById("authSignOutBtn").onclick = () => this.signOut();
   },
 
   /* ── MODULE 1 MODALS: LOCATION, ASSET, QR TAG, DETAIL (BOM & METERS) ───── */
@@ -696,7 +782,9 @@ const App = {
       const r = await API.createWorkRequest(d);
       showToast(`Work Request submitted: ${r.request_number}`, "success");
       this.closeModal();
-      await this.renderCurrentView(true);
+      if (!document.getElementById("appShell").hidden) {
+        await this.renderCurrentView(true);
+      }
     };
   },
 

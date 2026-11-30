@@ -210,3 +210,28 @@ def test_module7_rbac_auth_line_erp_and_iot_pdm_auto_trigger(client: TestClient)
     erp = client.get("/api/integrations/erp/cost-summary")
     assert erp.status_code == 200
     assert len(erp.json()["cost_centers"]) >= 3
+
+
+def test_login_page_strict_session_and_logout_flow(client: TestClient):
+    # Strict session endpoint rejects unauthenticated requests (triggers Login Page in SPA)
+    assert client.get("/api/auth/session").status_code == 401
+    assert client.get("/api/auth/session", headers={"Authorization": "Bearer bad.token"}).status_code == 401
+
+    # Wrong password rejected
+    bad = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+    assert bad.status_code == 401
+
+    # Valid login yields Bearer token accepted by /api/auth/session
+    ok = client.post("/api/auth/login", json={"username": "admin", "password": "cmms1234"})
+    assert ok.status_code == 200
+    token = ok.json()["access_token"]
+    sess = client.get("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
+    assert sess.status_code == 200
+    assert sess.json()["username"] == "admin"
+    assert sess.json()["role"] == "Admin"
+
+    # Logout endpoint responds cleanly and HTML contains loginScreen
+    assert client.post("/api/auth/logout").status_code == 200
+    html = client.get("/")
+    assert 'id="loginScreen"' in html.text
+

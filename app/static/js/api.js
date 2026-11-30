@@ -113,6 +113,8 @@ const API = {
 
   // M7: Auth, Users & Integrations
   login: (username, password) => API.request("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  checkSession: () => API.request("/api/auth/session"),
+  logout: () => API.request("/api/auth/logout", { method: "POST" }),
   getMe: () => API.request("/api/auth/me"),
   getUsers: () => API.request("/api/admin/users"),
   createUser: (d) => API.request("/api/admin/users", { method: "POST", body: JSON.stringify(d) }),
