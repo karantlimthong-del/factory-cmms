@@ -342,7 +342,10 @@ def get_asset_qr_svg(asset_id: int, request: Request) -> Response:
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Asset not found.")
+    forwarded_proto = request.headers.get("x-forwarded-proto")
     base_url = str(request.base_url).rstrip("/")
+    if forwarded_proto == "https" and base_url.startswith("http://"):
+        base_url = "https://" + base_url[len("http://"):]
     qr_target = f"{base_url}/?qr={row['asset_code']}"
     svg = generate_asset_qr_svg(qr_target, scale=5)
     return Response(content=svg, media_type="image/svg+xml")

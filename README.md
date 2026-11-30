@@ -1,5 +1,7 @@
 # FactoryCore CMMS v2.0 — 7-Module Industrial Architecture
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/karantlimthong-del/factory-cmms)
+
 ซอฟต์แวร์ **CMMS (Computerized Maintenance Management System)** ระดับโรงงานอุตสาหกรรม พัฒนาตามโครงสร้างมาตรฐาน **7 โมดูล (7-Module Architecture)** ด้วย **Python FastAPI + SQLite (ISO 14224) + Bilingual Web UI (TH/EN)**
 
 ดูรายละเอียดสถาปัตยกรรมเต็มได้ที่ [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
