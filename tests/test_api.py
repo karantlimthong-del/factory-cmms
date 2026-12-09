@@ -281,3 +281,114 @@ def test_end_to_end_7_modules_from_clean_production_db(client: TestClient, auth_
         headers={"Authorization": f"Bearer {req_token}"},
         json={"username": "bad", "full_name": "Bad", "password": "User@1234", "role": "Admin"},
     ).status_code == 403
+
+
+def test_wideiot_gateway_asset_binding_webhook_and_auto_pdm(client: TestClient, auth_headers: dict):
+    loc = client.post(
+        "/api/locations",
+        headers=auth_headers,
+        json={"location_code": "LINE-W1", "location_type": "Line", "name": "WideIOT CNC Line", "cost_center": "CC-900"},
+    ).json()
+
+    # Register machine with WideIOT Gateway ID, PLC Device ID, Running/Alarm tags, and Tag -> Meter map
+    asset = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "asset_code": "CNC-WIDE-01",
+            "name": "Mazak CNC with WideIOT WG783",
+            "location_id": loc["location_id"],
+            "criticality": "A",
+            "wideiot_enabled": True,
+            "wideiot_gateway_id": "WG783-2026-9901",
+            "wideiot_device_id": "PLC_S7_01",
+            "wideiot_topic": "wideiot/gateway/WG783-2026-9901/telemetry",
+            "wideiot_tag_map": {
+                "running_tag": "running_state",
+                "alarm_tag": "plc_fault",
+                "auto_discover": True,
+                "meters": [
+                    {"tag": "spindle_hours", "meter_type": "Run Hours", "unit": "hrs"},
+                    {"tag": "spindle_vib", "meter_type": "Vibration", "unit": "mm/s"},
+                ],
+            },
+        },
+    ).json()
+    assert asset["wideiot_enabled"] is True
+    assert asset["wideiot_gateway_id"] == "WG783-2026-9901"
+
+    # Push real WideIOT W-JSON payload #1 (normal running telemetry + extra auto-discovered tag)
+    wjson_normal = {
+        "gateway_id": "WG783-2026-9901",
+        "device_id": "PLC_S7_01",
+        "timestamp": 1775733600,
+        "status": "online",
+        "data": {
+            "values": {
+                "running_state": 1,
+                "plc_fault": 0,
+                "spindle_hours": 1520.5,
+                "spindle_vib": 2.3,
+                "coolant_temp": 28.4,
+            }
+        },
+    }
+    r1 = client.post("/api/integrations/wideiot/webhook", json=wjson_normal)
+    assert r1.status_code == 200
+    assert r1.json()["matched"] is True
+
+    # Verify asset meters updated + coolant_temp auto-discovered + last_seen populated
+    detail = client.get(f"/api/assets/{asset['asset_id']}").json()
+    assert detail["wideiot_last_seen"] != ""
+    meters_by_type = {m["meter_type"]: m for m in detail["meters"]}
+    assert meters_by_type["Run Hours"]["current_reading"] == 1520.5
+    assert meters_by_type["Vibration"]["current_reading"] == 2.3
+    assert meters_by_type["coolant_temp"]["current_reading"] == 28.4
+
+    # Attach Condition-based PdM schedule on Vibration >= 4.5 mm/s
+    tpl = client.post(
+        "/api/pm/templates",
+        headers=auth_headers,
+        json={"title": "WideIOT Spindle PdM", "tasks": [{"step_no": 1, "instruction": "Inspect bearing", "input_type": "Checkbox"}]},
+    ).json()
+    client.post(
+        "/api/pm/schedules",
+        headers=auth_headers,
+        json={
+            "pm_id": tpl["pm_id"],
+            "asset_id": asset["asset_id"],
+            "trigger_type": "Condition",
+            "meter_id": meters_by_type["Vibration"]["meter_id"],
+            "condition_threshold": 4.5,
+        },
+    )
+
+    # Push WideIOT point-array payload #2 with high vibration + PLC fault alarm!
+    wjson_fault = {
+        "sn": "WG783-2026-9901",
+        "dev": "PLC_S7_01",
+        "points": [
+            {"name": "spindle_vib", "val": 6.1, "unit": "mm/s"},
+            {"name": "plc_fault", "val": 1},
+        ],
+    }
+    r2 = client.post("/api/integrations/wideiot/webhook", json=wjson_fault)
+    assert r2.status_code == 200
+    body2 = r2.json()
+    assert len(body2["triggered_work_orders"]) == 1
+    assert body2["triggered_work_orders"][0]["wo_type"] == "PdM"
+    assert body2["assets_updated"][0]["status"] == "Breakdown"
+
+    # Optional gateway token enforcement check
+    client.put(
+        "/api/integrations/configs/iot_mqtt",
+        headers=auth_headers,
+        json={"is_enabled": False, "config_value": {"gateway_token": "secret-gw-token"}},
+    )
+    assert client.post("/api/integrations/wideiot/webhook", json=wjson_normal).status_code == 401
+    assert client.post(
+        "/api/integrations/wideiot/webhook",
+        headers={"X-Gateway-Token": "secret-gw-token"},
+        json=wjson_normal,
+    ).status_code == 200
+

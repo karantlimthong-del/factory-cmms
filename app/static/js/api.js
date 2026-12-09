@@ -125,6 +125,12 @@ const API = {
   getIntegrationLogs: () => API.request("/api/integrations/logs?limit=50"),
   testLine: (message) => API.request("/api/integrations/line/test", { method: "POST", body: JSON.stringify({ message }) }),
   sendIoTTelemetry: (d) => API.request("/api/integrations/iot/telemetry", { method: "POST", body: JSON.stringify(d) }),
+  getWideIoTStatus: () => API.request("/api/integrations/wideiot/status"),
+  sendWideIoTWebhook: (d, token = "") =>
+    API.request("/api/integrations/wideiot/webhook" + (token ? `?token=${encodeURIComponent(token)}` : ""), {
+      method: "POST",
+      body: JSON.stringify(d),
+    }),
   getERPCostSummary: () => API.request("/api/integrations/erp/cost-summary"),
 };
 

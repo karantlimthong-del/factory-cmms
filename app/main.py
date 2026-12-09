@@ -20,16 +20,19 @@ from app.routers import (
     workforce,
 )
 from app.seed import seed_if_empty
+from app.services.wideiot_service import mqtt_worker
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize 7-Module SQLite schema and populate factory demo dataset on first boot."""
+    """Initialize 7-Module SQLite schema, bootstrap initial Admin, and start WideIOT MQTT subscriber if enabled."""
     init_db()
     seed_if_empty()
+    mqtt_worker.reload_from_db()
     yield
+    mqtt_worker.stop()
 
 
 app = FastAPI(

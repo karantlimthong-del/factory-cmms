@@ -456,7 +456,15 @@ const Views = {
       .map(
         (a) => `
       <tr>
-        <td><span class="mono-code">${esc(a.asset_code)}</span><div class="cell-sub">${esc(a.asset_level)}</div></td>
+        <td>
+          <span class="mono-code">${esc(a.asset_code)}</span>
+          <div class="cell-sub">${esc(a.asset_level)}</div>
+          ${
+            a.wideiot_enabled
+              ? `<div style="margin-top:3px"><span class="pill ${a.wideiot_last_seen ? "pill-green" : "pill-info"}" style="font-size:10px;padding:1px 6px" title="${esc(a.wideiot_last_seen ? "Last data: " + a.wideiot_last_seen : "Waiting for first WideIOT packet")}">📡 ${esc(a.wideiot_gateway_id || "WideIOT")}</span></div>`
+              : ""
+          }
+        </td>
         <td>
           <div class="cell-main" style="cursor:pointer;color:var(--primary)" data-action="view-asset" data-id="${a.asset_id}">${esc(localizedName(a.name, a.name_th))}</div>
           <div class="cell-sub">${esc(localizedSubName(a.name, a.name_th))} ${a.parent_asset_code ? `· Parent: ${esc(a.parent_asset_code)}` : ""}</div>

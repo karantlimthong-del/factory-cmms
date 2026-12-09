@@ -114,12 +114,12 @@ const ViewsExt = {
   },
 
   /* ═══ MODULE 7: SECURITY (RBAC), LINE, IIoT/MQTT, ERP & LOGS ══════════════ */
-  adminView(subtab, users, configs, logs, erpData, assets) {
+  adminView(subtab, users, configs, logs, erpData, assets, wideiotStatus = null) {
     const tabs = `
       <div class="subtabs">
         <button class="subtab-btn ${subtab === "users" ? "active" : ""}" data-subtab="users">🛡 RBAC Users (${users.length})</button>
         <button class="subtab-btn ${subtab === "line" ? "active" : ""}" data-subtab="line">💬 LINE Messaging API</button>
-        <button class="subtab-btn ${subtab === "iot" ? "active" : ""}" data-subtab="iot">📡 IIoT / MQTT / PLC Gateway</button>
+        <button class="subtab-btn ${subtab === "iot" ? "active" : ""}" data-subtab="iot">📡 WideIOT / MQTT Gateway</button>
         <button class="subtab-btn ${subtab === "erp" ? "active" : ""}" data-subtab="erp">🏛 ERP Webhook & Cost Centers</button>
         <button class="subtab-btn ${subtab === "logs" ? "active" : ""}" data-subtab="logs">📜 Integration Logs (${logs.length})</button>
       </div>
@@ -169,57 +169,94 @@ const ViewsExt = {
     if (subtab === "iot") {
       const iotCfg = configs.iot_mqtt || { is_enabled: false, config_value: {} };
       const v = iotCfg.config_value || {};
-      const hasAssets = (assets || []).length > 0;
+      const mq = wideiotStatus?.mqtt || {};
+      const webhookUrl = `${window.location.origin}/api/integrations/wideiot/webhook`;
       return `
         ${tabs}
         <div class="grid-2-equal">
           <div class="card">
-            <div class="card-header"><h3 class="card-title">📡 IIoT / PLC Telemetry Ingestion Test</h3></div>
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">📡 WideIOT HTTP Webhook & Built-in MQTT Broker</h3>
+                <div class="card-subtitle">เชื่อมต่อกล่อง WideIOT (WG583 / WG585 / WG783 / WG793) เข้าสู่ระบบโดยตรง</div>
+              </div>
+              <span class="pill ${mq.connected ? "pill-green" : mq.enabled ? "pill-amber" : "pill-gray"}">
+                MQTT: ${mq.connected ? "Connected" : mq.enabled ? "Connecting..." : "HTTP Webhook Mode"}
+              </span>
+            </div>
             <div class="card-body">
-              <p style="font-size:12.5px;color:var(--text-muted);margin-top:0">
-                Push a sensor or meter reading to <code>POST /api/integrations/iot/telemetry</code> to verify automatic meter updates and Condition/Meter PM rules.
-              </p>
-              ${
-                hasAssets
-                  ? `<form id="iotSimForm" class="form-grid">
-                      <div class="form-field">
-                        <label class="form-label">Asset Code</label>
-                        <select name="asset_code" class="select">
-                          ${(assets || []).map((a) => `<option value="${esc(a.asset_code)}">${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}
-                        </select>
-                      </div>
-                      <div class="form-field">
-                        <label class="form-label">Meter / Sensor Type</label>
-                        <input name="meter_type" class="input" value="Run Hours" required />
-                      </div>
-                      <div class="form-field">
-                        <label class="form-label">Measured Value</label>
-                        <input name="value" type="number" step="0.1" class="input" value="0" required />
-                      </div>
-                      <div class="form-field">
-                        <label class="form-label">Unit</label>
-                        <input name="unit" class="input" value="hrs" />
-                      </div>
-                      <div class="form-field full">
-                        <button type="button" class="btn btn-primary" data-action="send-iot-sim">⚡ Send Telemetry Reading</button>
-                      </div>
-                    </form>`
-                  : `<div class="empty-state">กรุณาเพิ่มเครื่องจักรในเมนู M1: Assets ก่อนทดสอบส่งค่า Telemetry</div>`
-              }
+              <div class="detail-section" style="margin-bottom:14px">
+                <div class="detail-section-title">1. HTTP/HTTPS Push Webhook URL (วางในหน้าตั้งค่า WideIOT ได้ทันที)</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <code style="flex:1;padding:7px 10px;background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;word-break:break-all">${esc(webhookUrl)}</code>
+                  <button type="button" class="btn btn-secondary btn-xs" data-action="copy-text" data-text="${esc(webhookUrl)}">📋 Copy URL</button>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px">
+                  ผูกเครื่องจักรแล้ว: <strong>${wideiotStatus?.linked_assets ?? 0}</strong> เครื่อง · ส่งข้อมูลเข้ามาแล้ว: <strong>${wideiotStatus?.reporting_assets ?? 0}</strong> เครื่อง
+                </div>
+              </div>
+
+              <form id="wideiotCfgForm" class="form-grid">
+                <div class="form-field full">
+                  <label class="form-label">Webhook Security Token (ทางเลือก — หากตั้งค่า ต้องส่ง Header <code>X-Gateway-Token</code> หรือ <code>?token=...</code>)</label>
+                  <input name="gateway_token" class="input" value="${esc(v.gateway_token || "")}" placeholder="เว้นว่างได้หากไม่ใช้ Token" />
+                </div>
+                <div class="form-field full" style="margin-top:4px">
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="is_enabled" ${iotCfg.is_enabled ? "checked" : ""} />
+                    <strong>2. เปิดใช้งาน Built-in MQTT Subscriber (ให้เซิร์ฟเวอร์เกาะ MQTT Broker รับข้อมูลอัตโนมัติ)</strong>
+                  </label>
+                </div>
+                <div class="form-field">
+                  <label class="form-label">MQTT Broker Host</label>
+                  <input name="broker_host" class="input" value="${esc(v.broker_host || "")}" placeholder="broker.emqx.io หรือ IP ของคุณ" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">MQTT Port</label>
+                  <input name="broker_port" type="number" class="input" value="${esc(v.broker_port || 1883)}" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">MQTT Username (ถ้ามี)</label>
+                  <input name="username" class="input" value="${esc(v.username || "")}" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">MQTT Password (ถ้ามี)</label>
+                  <input name="password" type="password" class="input" value="${esc(v.password || "")}" />
+                </div>
+                <div class="form-field full">
+                  <label class="form-label">Subscribe Topic Pattern</label>
+                  <input name="topic_pattern" class="input" value="${esc(v.topic_pattern || "wideiot/#")}" placeholder="wideiot/#" />
+                </div>
+                ${mq.last_error ? `<div class="form-field full" style="color:var(--danger);font-size:12px">MQTT Warning: ${esc(mq.last_error)}</div>` : ""}
+                <div class="form-field full">
+                  <button type="button" class="btn btn-primary" data-action="save-wideiot-cfg">💾 บันทึกการตั้งค่า WideIOT & MQTT</button>
+                </div>
+              </form>
             </div>
           </div>
+
           <div class="card">
-            <div class="card-header"><h3 class="card-title">MQTT Broker Configuration</h3></div>
+            <div class="card-header"><h3 class="card-title">🧪 ทดสอบรับ Payload W-JSON ของ WideIOT</h3></div>
             <div class="card-body">
-              <div class="spec-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px">
-                <div><div class="spec-item-label">Broker Host</div><div class="spec-item-val">${esc(v.broker_host || "127.0.0.1")}:${esc(v.broker_port || 1883)}</div></div>
-                <div><div class="spec-item-label">Topic Pattern</div><div class="spec-item-val"><span class="mono-code">${esc(v.topic_pattern || "factory/+/telemetry")}</span></div></div>
+              <p style="font-size:12.5px;color:var(--text-muted);margin-top:0">
+                หลังเพิ่มเครื่องจักรและกรอก <strong>Gateway ID</strong> ในเมนู <strong>M1: เครื่องจักร</strong> แล้ว สามารถวางตัวอย่าง JSON ที่กล่อง WideIOT ส่งออกมาเพื่อทดสอบการจับคู่ Tag และมิเตอร์ได้ที่นี่:
+              </p>
+              <div class="form-field" style="margin-bottom:10px">
+                <label class="form-label">WideIOT JSON Payload</label>
+                <textarea id="wideiotTestJson" class="textarea" style="min-height:150px;font-family:var(--font-mono);font-size:12px">{
+  "gateway_id": "WG783-01",
+  "device_id": "PLC_1",
+  "data": {
+    "values": {
+      "running_state": 1,
+      "run_hours": 125.5,
+      "temperature": 46.8,
+      "vibration": 2.1
+    }
+  }
+}</textarea>
               </div>
-              <div style="font-size:12px;color:var(--text-secondary);background:var(--bg-subtle);padding:10px;border-radius:8px;border:1px solid var(--border)">
-                <strong>MQTT Bridge Runner:</strong><br/>
-                <code>python scripts/mqtt_bridge.py</code><br/>
-                Uses <code>paho-mqtt</code> to subscribe to PLC/IIoT topics and push JSON readings directly into <code>/api/integrations/iot/telemetry</code>.
-              </div>
+              <button type="button" class="btn btn-success" data-action="test-wideiot-webhook">⚡ ทดสอบส่งเข้า Webhook</button>
             </div>
           </div>
         </div>`;

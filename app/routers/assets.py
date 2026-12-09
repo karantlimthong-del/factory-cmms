@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from typing import Optional
@@ -27,6 +28,19 @@ router = APIRouter(tags=["Module 1: Assets & Locations"])
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _hydrate_asset_wideiot(item: dict) -> dict:
+    item["wideiot_enabled"] = bool(item.get("wideiot_enabled", 0))
+    try:
+        item["wideiot_tag_map"] = json.loads(item.get("wideiot_tag_map") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        item["wideiot_tag_map"] = {}
+    try:
+        item["wideiot_last_payload"] = json.loads(item.get("wideiot_last_payload") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        item["wideiot_last_payload"] = {}
+    return item
 
 
 # ── Locations (Site -> Area -> Line) ──────────────────────────────────────────
@@ -152,7 +166,7 @@ def list_assets(
     """
     with db_session() as conn:
         rows = conn.execute(query, params).fetchall()
-        return [dict(r) for r in rows]
+        return [_hydrate_asset_wideiot(dict(r)) for r in rows]
 
 
 @router.get("/api/assets/hierarchy")
@@ -225,8 +239,9 @@ def create_asset(
                     asset_code, name, name_th, category, location_id, parent_asset_id,
                     asset_level, criticality, status, manufacturer, model, serial_number,
                     install_date, warranty_expiry, purchase_cost, qr_code, manual_url,
-                    notes, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    notes, wideiot_enabled, wideiot_gateway_id, wideiot_device_id,
+                    wideiot_topic, wideiot_tag_map, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     code, payload.name.strip(), payload.name_th.strip(), payload.category.strip(),
@@ -235,7 +250,13 @@ def create_asset(
                     payload.model.strip(), payload.serial_number.strip(),
                     payload.install_date.strip(), payload.warranty_expiry.strip(),
                     payload.purchase_cost, f"/?qr={code}", payload.manual_url.strip(),
-                    payload.notes.strip(), now, now,
+                    payload.notes.strip(),
+                    1 if payload.wideiot_enabled else 0,
+                    payload.wideiot_gateway_id.strip(),
+                    payload.wideiot_device_id.strip(),
+                    payload.wideiot_topic.strip(),
+                    json.dumps(payload.wideiot_tag_map or {}, ensure_ascii=False),
+                    now, now,
                 ),
             )
         except sqlite3.IntegrityError:
@@ -248,7 +269,7 @@ def create_asset(
                 (aid, now),
             )
         row = conn.execute("SELECT * FROM assets WHERE asset_id = ?", (aid,)).fetchone()
-        return dict(row)
+        return _hydrate_asset_wideiot(dict(row))
 
 
 @router.get("/api/assets/{asset_id}")
@@ -269,7 +290,7 @@ def get_asset(asset_id: int) -> dict:
         if not row:
             raise HTTPException(status_code=404, detail="Asset not found.")
 
-        asset = dict(row)
+        asset = _hydrate_asset_wideiot(dict(row))
         asset["children"] = [
             dict(r)
             for r in conn.execute(
@@ -365,6 +386,13 @@ def update_asset(
         code = updates["asset_code"].strip().upper()
         updates["asset_code"] = code
         updates["qr_code"] = f"/?qr={code}"
+    if "wideiot_enabled" in updates and updates["wideiot_enabled"] is not None:
+        updates["wideiot_enabled"] = 1 if updates["wideiot_enabled"] else 0
+    if "wideiot_tag_map" in updates and updates["wideiot_tag_map"] is not None:
+        updates["wideiot_tag_map"] = json.dumps(updates["wideiot_tag_map"], ensure_ascii=False)
+    for k in ("wideiot_gateway_id", "wideiot_device_id", "wideiot_topic"):
+        if k in updates and isinstance(updates[k], str):
+            updates[k] = updates[k].strip()
     updates["updated_at"] = _now()
 
     set_sql = ", ".join(f"{k} = ?" for k in updates.keys())
@@ -375,7 +403,7 @@ def update_asset(
             conn.execute(f"UPDATE assets SET {set_sql} WHERE asset_id = ?", [*updates.values(), asset_id])
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="Asset code already exists.")
-        return dict(conn.execute("SELECT * FROM assets WHERE asset_id = ?", (asset_id,)).fetchone())
+        return _hydrate_asset_wideiot(dict(conn.execute("SELECT * FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()))
 
 
 @router.delete("/api/assets/{asset_id}")

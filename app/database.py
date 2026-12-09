@@ -110,6 +110,13 @@ CREATE TABLE IF NOT EXISTS assets (
     qr_code TEXT NOT NULL DEFAULT '',
     manual_url TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
+    wideiot_enabled INTEGER NOT NULL DEFAULT 0,
+    wideiot_gateway_id TEXT NOT NULL DEFAULT '',
+    wideiot_device_id TEXT NOT NULL DEFAULT '',
+    wideiot_topic TEXT NOT NULL DEFAULT '',
+    wideiot_tag_map TEXT NOT NULL DEFAULT '{}',
+    wideiot_last_seen TEXT NOT NULL DEFAULT '',
+    wideiot_last_payload TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (location_id) REFERENCES locations(location_id) ON DELETE RESTRICT,
@@ -400,9 +407,9 @@ def _backup_legacy_v1_if_needed(db_path: Path) -> None:
 
 
 def _purge_v2_demo_data_if_needed(conn: sqlite3.Connection) -> None:
-    """One-time migration from v2 (demo-seeded DB) to v3 (clean production DB)."""
+    """One-time migration from legacy v2 (demo-seeded DB) to v3+ (clean production DB)."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if 0 < version < SCHEMA_VERSION:
+    if 0 < version <= 2:
         conn.execute("PRAGMA foreign_keys = OFF;")
         tables = [
             "work_permits",
@@ -433,11 +440,30 @@ def _purge_v2_demo_data_if_needed(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON;")
 
 
+def _ensure_wideiot_asset_columns(conn: sqlite3.Connection) -> None:
+    """Non-destructively add WideIOT Gateway columns to existing production assets tables."""
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(assets)").fetchall()}
+    additions = [
+        ("wideiot_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("wideiot_gateway_id", "TEXT NOT NULL DEFAULT ''"),
+        ("wideiot_device_id", "TEXT NOT NULL DEFAULT ''"),
+        ("wideiot_topic", "TEXT NOT NULL DEFAULT ''"),
+        ("wideiot_tag_map", "TEXT NOT NULL DEFAULT '{}'"),
+        ("wideiot_last_seen", "TEXT NOT NULL DEFAULT ''"),
+        ("wideiot_last_payload", "TEXT NOT NULL DEFAULT '{}'"),
+    ]
+    for col_name, col_def in additions:
+        if col_name not in existing:
+            conn.execute(f"ALTER TABLE assets ADD COLUMN {col_name} {col_def};")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_assets_wideiot_gw ON assets(wideiot_gateway_id);")
+
+
 def init_db() -> None:
-    """Create 7-Module CMMS production schema and migrate any legacy v1/v2 demo DB cleanly."""
+    """Create 7-Module CMMS production schema and apply non-destructive column migrations."""
     db_path = get_db_path()
     _backup_legacy_v1_if_needed(db_path)
     with db_session() as conn:
         conn.executescript(SCHEMA_SQL)
         _purge_v2_demo_data_if_needed(conn)
+        _ensure_wideiot_asset_columns(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")

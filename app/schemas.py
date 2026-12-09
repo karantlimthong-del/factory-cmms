@@ -54,6 +54,11 @@ class AssetCreate(BaseModel):
     purchase_cost: float = Field(default=0.0, ge=0.0)
     manual_url: str = Field(default="", max_length=500)
     notes: str = Field(default="", max_length=2000)
+    wideiot_enabled: bool = False
+    wideiot_gateway_id: str = Field(default="", max_length=120)
+    wideiot_device_id: str = Field(default="", max_length=120)
+    wideiot_topic: str = Field(default="", max_length=240)
+    wideiot_tag_map: dict = Field(default_factory=dict)
 
 
 class AssetUpdate(BaseModel):
@@ -74,6 +79,11 @@ class AssetUpdate(BaseModel):
     purchase_cost: Optional[float] = Field(default=None, ge=0.0)
     manual_url: Optional[str] = Field(default=None, max_length=500)
     notes: Optional[str] = Field(default=None, max_length=2000)
+    wideiot_enabled: Optional[bool] = None
+    wideiot_gateway_id: Optional[str] = Field(default=None, max_length=120)
+    wideiot_device_id: Optional[str] = Field(default=None, max_length=120)
+    wideiot_topic: Optional[str] = Field(default=None, max_length=240)
+    wideiot_tag_map: Optional[dict] = None
 
 
 class AssetBOMCreate(BaseModel):

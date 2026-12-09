@@ -274,11 +274,11 @@ const App = {
         ]);
         main.innerHTML = ViewsExt.workforceView(this.subtabs.workforce, techs, vendors, permits);
       } else if (this.view === "admin") {
-        const [users, configs, logs, erp, assets] = await Promise.all([
+        const [users, configs, logs, erp, assets, wideiotStatus] = await Promise.all([
           API.getUsers(), API.getIntegrationConfigs(), API.getIntegrationLogs(),
-          API.getERPCostSummary(), API.getAssets(), this.refreshBadges(),
+          API.getERPCostSummary(), API.getAssets(), API.getWideIoTStatus(), this.refreshBadges(),
         ]);
-        main.innerHTML = ViewsExt.adminView(this.subtabs.admin, users, configs, logs, erp, assets);
+        main.innerHTML = ViewsExt.adminView(this.subtabs.admin, users, configs, logs, erp, assets, wideiotStatus);
       }
       this.bindViewInputs();
     } catch (err) {
@@ -467,21 +467,45 @@ const App = {
           await this.renderCurrentView(false);
           break;
         }
-        case "send-iot-sim": {
-          const f = document.getElementById("iotSimForm");
+        case "copy-text": {
+          await navigator.clipboard?.writeText(ds.text || "");
+          showToast("คัดลอก URL เรียบร้อยแล้ว (Copied)", "success");
+          break;
+        }
+        case "save-wideiot-cfg": {
+          const f = document.getElementById("wideiotCfgForm");
           const fd = new FormData(f);
-          const payload = {
-            asset_code: fd.get("asset_code"),
-            meter_type: fd.get("meter_type"),
-            value: Number(fd.get("value")),
-            unit: fd.get("unit"),
-            source: "Web-IoT-Simulator",
-          };
-          const r = await API.sendIoTTelemetry(payload);
-          const trigMsg = r.triggered_work_orders.length
-            ? ` → AUTO-TRIGGERED: ${r.triggered_work_orders.map((w) => w.wo_number).join(", ")}`
-            : " (within threshold)";
-          showToast(`Telemetry OK: ${r.asset_code} ${r.meter_type}=${r.current_reading} ${r.unit}${trigMsg}`, r.triggered_work_orders.length ? "warning" : "success");
+          const r = await API.updateIntegrationConfig("iot_mqtt", {
+            is_enabled: f.querySelector('[name="is_enabled"]').checked,
+            config_value: {
+              gateway_token: (fd.get("gateway_token") || "").trim(),
+              broker_host: (fd.get("broker_host") || "").trim(),
+              broker_port: Number(fd.get("broker_port") || 1883),
+              username: (fd.get("username") || "").trim(),
+              password: fd.get("password") || "",
+              topic_pattern: (fd.get("topic_pattern") || "wideiot/#").trim(),
+            },
+          });
+          showToast("บันทึกการตั้งค่า WideIOT & MQTT เรียบร้อยแล้ว", "success");
+          await this.renderCurrentView(false);
+          break;
+        }
+        case "test-wideiot-webhook": {
+          const raw = document.getElementById("wideiotTestJson").value;
+          let parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            showToast("รูปแบบ JSON ไม่ถูกต้อง", "error");
+            break;
+          }
+          const tokenInput = document.querySelector('#wideiotCfgForm [name="gateway_token"]');
+          const r = await API.sendWideIoTWebhook(parsed, tokenInput ? tokenInput.value.trim() : "");
+          const names = (r.assets_updated || []).map((a) => a.asset_code).join(", ");
+          const trig = (r.triggered_work_orders || []).length
+            ? ` | Auto-WO: ${r.triggered_work_orders.map((w) => w.wo_number).join(", ")}`
+            : "";
+          showToast(`WideIOT OK → อัปเดตเครื่อง ${names}${trig}`, "success");
           await this.renderCurrentView(false);
           break;
         }
@@ -611,21 +635,29 @@ const App = {
       showToast("กรุณาเพิ่มสถานที่/สายการผลิต (Location) อย่างน้อย 1 รายการก่อนเพิ่มเครื่องจักร", "warning");
       return this.openLocationForm();
     }
+    const tmap = asset?.wideiot_tag_map || {};
+    const meterLines = (tmap.meters || [])
+      .map((m) => `${m.tag} | ${m.meter_type || m.tag} | ${m.unit || ""}`)
+      .join("\n");
+    const autoDiscover = tmap.auto_discover !== false;
+    const webhookUrl = `${window.location.origin}/api/integrations/wideiot/webhook`;
+
     this.openModal({
-      title: isEdit ? `Edit Asset: ${asset.asset_code}` : t("action.newAsset"),
+      title: isEdit ? `แก้ไขเครื่องจักร: ${asset.asset_code}` : t("action.newAsset"),
+      size: "modal-lg",
       body: `
         <form id="assetForm" class="form-grid">
-          <div class="form-field"><label class="form-label">Asset Code *</label><input name="asset_code" class="input" required value="${esc(asset?.asset_code || "")}" placeholder="PRESS-001" /></div>
+          <div class="form-field"><label class="form-label">Asset Code (รหัสเครื่องจักร) *</label><input name="asset_code" class="input" required value="${esc(asset?.asset_code || "")}" placeholder="CNC-001" /></div>
           <div class="form-field"><label class="form-label">Level (ISO 14224)</label>
             <select name="asset_level" class="select">${["Machine", "Sub-assembly", "Component"].map((l) => `<option ${asset?.asset_level === l ? "selected" : ""}>${l}</option>`).join("")}</select>
           </div>
           <div class="form-field"><label class="form-label">Name (EN) *</label><input name="name" class="input" required value="${esc(asset?.name || "")}" /></div>
           <div class="form-field"><label class="form-label">Name (TH)</label><input name="name_th" class="input" value="${esc(asset?.name_th || "")}" /></div>
-          <div class="form-field"><label class="form-label">Location *</label>
+          <div class="form-field"><label class="form-label">Location (สายการผลิต/สถานที่) *</label>
             <select name="location_id" class="select">${locs.map((l) => `<option value="${l.location_id}" ${asset?.location_id === l.location_id ? "selected" : ""}>${esc(l.location_code)} — ${esc(l.name)}</option>`).join("")}</select>
           </div>
-          <div class="form-field"><label class="form-label">Parent Asset (for Sub-assembly)</label>
-            <select name="parent_asset_id" class="select"><option value="">(None - Top Machine)</option>${allAssets.filter((x) => !asset || x.asset_id !== asset.asset_id).map((x) => `<option value="${x.asset_id}" ${asset?.parent_asset_id === x.asset_id ? "selected" : ""}>${esc(x.asset_code)} — ${esc(x.name)}</option>`).join("")}</select>
+          <div class="form-field"><label class="form-label">Parent Asset (กรณีเป็นชุดประกอบย่อย)</label>
+            <select name="parent_asset_id" class="select"><option value="">(None - เครื่องจักรหลัก)</option>${allAssets.filter((x) => !asset || x.asset_id !== asset.asset_id).map((x) => `<option value="${x.asset_id}" ${asset?.parent_asset_id === x.asset_id ? "selected" : ""}>${esc(x.asset_code)} — ${esc(x.name)}</option>`).join("")}</select>
           </div>
           <div class="form-field"><label class="form-label">Criticality Matrix (A/B/C)</label>
             <select name="criticality" class="select">${["A", "B", "C"].map((c) => `<option value="${c}" ${(asset?.criticality || "B") === c ? "selected" : ""}>Class ${c}</option>`).join("")}</select>
@@ -639,16 +671,108 @@ const App = {
           <div class="form-field"><label class="form-label">Manual / Drawing URL</label><input name="manual_url" class="input" value="${esc(asset?.manual_url || "")}" placeholder="https://..." /></div>
           <div class="form-field"><label class="form-label">Install Date</label><input name="install_date" type="date" class="input" value="${esc(asset?.install_date || "")}" /></div>
           <div class="form-field"><label class="form-label">Warranty Expiry</label><input name="warranty_expiry" type="date" class="input" value="${esc(asset?.warranty_expiry || "")}" /></div>
+
+          <!-- WideIOT Industrial Gateway Live Telemetry Integration -->
+          <div class="form-field full" style="margin-top:6px">
+            <div class="detail-section" style="margin-bottom:0;border-color:var(--primary)">
+              <div class="detail-section-title" style="margin-bottom:8px">
+                <label class="checkbox-row" style="text-transform:none;font-size:13.5px;color:var(--text-primary)">
+                  <input type="checkbox" name="wideiot_enabled" id="wideiotEnableChk" ${asset?.wideiot_enabled ? "checked" : ""} />
+                  <strong>📡 รับข้อมูลจริงจาก WideIOT Gateway (PLC / Modbus / CNC Live Data)</strong>
+                </label>
+                <span class="pill pill-blue" style="font-size:10.5px">HTTP Webhook & MQTT</span>
+              </div>
+
+              <div id="wideiotConfigFields" style="display:${asset?.wideiot_enabled ? "grid" : "none"};margin-top:10px" class="form-grid">
+                <div class="form-field">
+                  <label class="form-label">WideIOT Gateway ID / SN *</label>
+                  <input name="wideiot_gateway_id" class="input" value="${esc(asset?.wideiot_gateway_id || "")}" placeholder="เช่น WG783-2026-09A4 (ตรงกับ gateway_id/sn ในกล่อง)" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">PLC / Device ID (กรณี 1 กล่องต่อพ่วงหลายเครื่อง)</label>
+                  <input name="wideiot_device_id" class="input" value="${esc(asset?.wideiot_device_id || "")}" placeholder="เช่น PLC_1 หรือเว้นว่างหาก 1 กล่องต่อ 1 เครื่อง" />
+                </div>
+                <div class="form-field full">
+                  <label class="form-label">MQTT Topic เฉพาะเครื่อง (กรณีรับผ่าน MQTT Broker — ทางเลือก)</label>
+                  <input name="wideiot_topic" class="input" value="${esc(asset?.wideiot_topic || "")}" placeholder="เช่น wideiot/gateway/WG783-2026-09A4/telemetry" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">Tag สถานะเดินเครื่อง (Running State Tag)</label>
+                  <input name="wideiot_running_tag" class="input" value="${esc(tmap.running_tag || "")}" placeholder="เช่น running_state หรือ motor_run" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">Tag แจ้งเตือนเครื่องเสีย (Alarm / Fault Tag)</label>
+                  <input name="wideiot_alarm_tag" class="input" value="${esc(tmap.alarm_tag || "")}" placeholder="เช่น alarm_fault (เมื่อ = 1 เปลี่ยนเป็น Breakdown ทันที)" />
+                </div>
+                <div class="form-field full">
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="wideiot_auto_discover" ${autoDiscover ? "checked" : ""} />
+                    <span>สร้างและอัปเดตมิเตอร์อัตโนมัติจากทุก Tag ตัวเลขที่ WideIOT ส่งเข้ามา (Auto-Discover Numeric Tags)</span>
+                  </label>
+                </div>
+                <div class="form-field full">
+                  <label class="form-label">จับคู่ชื่อ Tag ใน PLC → มิเตอร์เครื่องจักร (1 บรรทัดต่อ 1 ค่า: <code>ชื่อTagในPLC | ชื่อมิเตอร์ | หน่วย</code>)</label>
+                  <textarea name="wideiot_meters_raw" class="textarea" style="min-height:72px;font-family:var(--font-mono);font-size:12px" placeholder="run_hours | Run Hours | hrs&#10;temperature | Temperature | °C&#10;vibration | Vibration | mm/s">${esc(meterLines)}</textarea>
+                </div>
+                <div class="form-field full" style="background:var(--bg-surface);padding:9px 11px;border-radius:6px;border:1px solid var(--border);font-size:12px">
+                  <div style="font-weight:700;margin-bottom:3px">ตั้งค่าในกล่อง WideIOT (HTTP Push / Cloud Webhook URL):</div>
+                  <code>POST ${esc(webhookUrl)}</code>
+                </div>
+              </div>
+            </div>
+          </div>
         </form>`,
       footer: `<button class="btn btn-secondary" id="asC">Cancel</button><button class="btn btn-primary" id="asS">Save</button>`,
     });
+
+    const chk = document.getElementById("wideiotEnableChk");
+    const box = document.getElementById("wideiotConfigFields");
+    chk.onchange = () => {
+      box.style.display = chk.checked ? "grid" : "none";
+    };
+
     document.getElementById("asC").onclick = () => this.closeModal();
     document.getElementById("asS").onclick = async () => {
       const f = document.getElementById("assetForm");
       if (!f.reportValidity()) return;
-      const d = Object.fromEntries(new FormData(f).entries());
-      d.location_id = Number(d.location_id);
-      d.parent_asset_id = d.parent_asset_id ? Number(d.parent_asset_id) : null;
+      const fd = new FormData(f);
+      const wideEnabled = f.querySelector('[name="wideiot_enabled"]').checked;
+      const metersParsed = String(fd.get("wideiot_meters_raw") || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [tag, mtype, unit] = line.split("|").map((s) => s.trim());
+          return { tag, meter_type: mtype || tag, unit: unit || "" };
+        })
+        .filter((m) => m.tag);
+
+      const d = {
+        asset_code: fd.get("asset_code"),
+        asset_level: fd.get("asset_level"),
+        name: fd.get("name"),
+        name_th: fd.get("name_th"),
+        location_id: Number(fd.get("location_id")),
+        parent_asset_id: fd.get("parent_asset_id") ? Number(fd.get("parent_asset_id")) : null,
+        criticality: fd.get("criticality"),
+        status: fd.get("status"),
+        category: fd.get("category"),
+        manufacturer: fd.get("manufacturer"),
+        serial_number: fd.get("serial_number"),
+        manual_url: fd.get("manual_url"),
+        install_date: fd.get("install_date"),
+        warranty_expiry: fd.get("warranty_expiry"),
+        wideiot_enabled: wideEnabled,
+        wideiot_gateway_id: fd.get("wideiot_gateway_id") || "",
+        wideiot_device_id: fd.get("wideiot_device_id") || "",
+        wideiot_topic: fd.get("wideiot_topic") || "",
+        wideiot_tag_map: {
+          running_tag: (fd.get("wideiot_running_tag") || "").trim(),
+          alarm_tag: (fd.get("wideiot_alarm_tag") || "").trim(),
+          auto_discover: f.querySelector('[name="wideiot_auto_discover"]').checked,
+          meters: metersParsed,
+        },
+      };
       if (isEdit) await API.updateAsset(asset.asset_id, d);
       else await API.createAsset(d);
       showToast(t("msg.saved"), "success");
@@ -729,7 +853,32 @@ const App = {
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
           ${Views.badgeCrit(a.criticality)} ${Views.badgeAssetStatus(a.status)}
           ${a.manual_url ? `<a href="${esc(a.manual_url)}" target="_blank" class="btn btn-secondary btn-xs">📄 Manual / Drawing</a>` : ""}
+          <button class="btn btn-secondary btn-xs" id="adEditAssetBtn">✎ ตั้งค่าเครื่องจักร / WideIOT</button>
         </div>
+        ${
+          a.wideiot_enabled
+            ? `<div class="detail-section" style="border-color:var(--primary)">
+                 <div class="detail-section-title">
+                   <span>📡 WideIOT Gateway Live Connection</span>
+                   <span class="pill ${a.wideiot_last_seen ? "pill-green" : "pill-amber"}">
+                     ${a.wideiot_last_seen ? "Last data: " + esc(a.wideiot_last_seen.replace("T", " ")) : "Waiting for first packet"}
+                   </span>
+                 </div>
+                 <div class="spec-grid" style="margin-bottom:8px">
+                   <div><div class="spec-item-label">Gateway ID / SN</div><div class="spec-item-val"><span class="mono-code">${esc(a.wideiot_gateway_id || "-")}</span></div></div>
+                   <div><div class="spec-item-label">PLC / Device ID</div><div class="spec-item-val">${esc(a.wideiot_device_id || "(All on Gateway)")}</div></div>
+                   <div><div class="spec-item-label">MQTT Topic</div><div class="spec-item-val">${esc(a.wideiot_topic || "wideiot/#")}</div></div>
+                 </div>
+                 ${
+                   a.wideiot_last_seen
+                     ? `<details style="font-size:12px"><summary style="cursor:pointer;font-weight:600;color:var(--primary)">ดู JSON Payload ล่าสุดจากกล่อง WideIOT</summary>
+                          <pre style="margin:6px 0 0;padding:8px;background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;overflow-x:auto">${esc(JSON.stringify(a.wideiot_last_payload, null, 2))}</pre>
+                        </details>`
+                     : `<div style="font-size:12px;color:var(--text-muted)">Webhook URL: <code>POST ${esc(window.location.origin)}/api/integrations/wideiot/webhook</code></div>`
+                 }
+               </div>`
+            : ""
+        }
         <div class="detail-section">
           <div class="detail-section-title"><span>Asset Meters & Sensors (Updating evaluates Meter/PdM Triggers)</span></div>
           <table class="data-table">
@@ -760,6 +909,7 @@ const App = {
     });
     document.getElementById("adClose").onclick = () => this.closeModal();
     document.getElementById("adQR").onclick = () => this.openQRModal(assetId);
+    document.getElementById("adEditAssetBtn").onclick = () => this.openAssetForm(a);
     document.querySelectorAll("[data-save-meter]").forEach((btn) => {
       btn.onclick = async () => {
         const mid = Number(btn.dataset.saveMeter);

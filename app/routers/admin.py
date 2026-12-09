@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 
 from app.database import db_session
 from app.schemas import (
@@ -27,8 +27,13 @@ from app.security import (
     require_roles,
     verify_password,
 )
-from app.services.integrations import dispatch_line_notification, log_integration_event
+from app.services.integrations import (
+    dispatch_line_notification,
+    get_integration_config,
+    log_integration_event,
+)
 from app.services.pm_engine import evaluate_all_triggers
+from app.services.wideiot_service import ingest_wideiot_payload, mqtt_worker
 
 router = APIRouter(tags=["Module 7: Security, Admin & Integration"])
 
@@ -238,7 +243,8 @@ def update_integration_config(
             """,
             (config_key, json.dumps(payload.config_value, ensure_ascii=False), 1 if payload.is_enabled else 0, now),
         )
-    return {"config_key": config_key, "is_enabled": payload.is_enabled, "updated_at": now}
+    mqtt_state = mqtt_worker.reload_from_db() if config_key == "iot_mqtt" else None
+    return {"config_key": config_key, "is_enabled": payload.is_enabled, "updated_at": now, "mqtt_status": mqtt_state}
 
 
 @router.get("/api/integrations/logs")
@@ -259,6 +265,48 @@ def test_line_messaging(
     """Send a test push message through LINE Messaging API (or record DryRun if token unset)."""
     with db_session() as conn:
         return dispatch_line_notification(conn, "line.test", payload.message)
+
+
+# ── WideIOT Industrial Gateway Webhook & Live MQTT Status ────────────────────
+@router.post("/api/integrations/wideiot/webhook")
+def receive_wideiot_webhook(
+    payload: dict = Body(...),
+    topic: str = Query(default=""),
+    token: str = Query(default=""),
+    x_gateway_token: str | None = Header(default=None),
+) -> dict:
+    """Receive real W-JSON telemetry directly from a WideIOT Gateway (HTTP POST or MQTT Bridge)."""
+    with db_session() as conn:
+        _, cfg = get_integration_config(conn, "iot_mqtt")
+        expected_token = (cfg.get("gateway_token") or "").strip()
+        provided_token = (x_gateway_token or token or "").strip()
+        if expected_token and provided_token != expected_token:
+            raise HTTPException(status_code=401, detail="Invalid WideIOT gateway token.")
+
+        result = ingest_wideiot_payload(
+            conn,
+            payload,
+            mqtt_topic=topic.strip(),
+            source=f"MQTT-Bridge:{topic}" if topic else "WideIOT-HTTP-Webhook",
+        )
+        if not result["matched"]:
+            raise HTTPException(status_code=404, detail=result["detail"])
+        return result
+
+
+@router.get("/api/integrations/wideiot/status")
+def get_wideiot_gateway_status(_user: dict = Depends(get_current_user)) -> dict:
+    """Return built-in MQTT subscriber health and WideIOT-linked asset counts."""
+    with db_session() as conn:
+        linked = conn.execute("SELECT COUNT(*) FROM assets WHERE wideiot_enabled = 1").fetchone()[0]
+        active_seen = conn.execute(
+            "SELECT COUNT(*) FROM assets WHERE wideiot_enabled = 1 AND wideiot_last_seen != ''"
+        ).fetchone()[0]
+    return {
+        "mqtt": mqtt_worker.get_status(),
+        "linked_assets": linked,
+        "reporting_assets": active_seen,
+    }
 
 
 # ── IIoT / MQTT / PLC Telemetry Ingestion -> Auto PdM / Meter PM ─────────────

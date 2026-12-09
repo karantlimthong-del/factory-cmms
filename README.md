@@ -36,13 +36,22 @@
 
 | โมดูล | ชื่อโมดูล | ความสามารถหลัก |
 |---|---|---|
-| **Module 1** | Asset & Location Management | โครงสร้าง ISO 14224 (`Site → Area → Line → Machine → Sub-assembly → Component`), Criticality `A/B/C`, สร้าง/พิมพ์ **QR Code SVG**, Asset BOM, Multi-Meters, Manuals |
+| **Module 1** | Asset & Location Management | โครงสร้าง ISO 14224 (`Site → Area → Line → Machine → Sub-assembly → Component`), Criticality `A/B/C`, สร้าง/พิมพ์ **QR Code SVG**, Asset BOM, Multi-Meters, Manuals, **รับข้อมูลจริงจาก WideIOT Gateway รายเครื่อง** |
 | **Module 2** | Work Order Management (Hub) | State Machine 7 สถานะ (`Requested → Approved → Assigned → In Progress → On Hold → Completed → Closed`), แยกฟอร์ม **Work Request (QR Scan)** จาก **Work Order**, แยก Downtime / Wrench Time, รหัส RCA (`Problem → Cause → Action`), Labor Logs (Rate Snapshot), **Fail → Auto CM**, ล็อกต้นทุนเมื่อปิดงาน |
 | **Module 3** | PM & Scheduling | แม่แบบ Checklist (`Checkbox`, `Number` มี Min/Max, `Text`, `Photo`), Trigger 3 รูปแบบ (**Time Fixed/Floating**, **Meter**, **Condition/PdM**), ปฏิทิน PM & Load Leveling |
 | **Module 4** | Spare Parts & Inventory | หลายคลังจัดเก็บ (`warehouses` + `inventory_balances`), ยอด `On Hand / Reserved / Available`, จอง-ตัดเบิก-คืนผูก WO, **Tool Crib** ยืม-คืนเครื่องมือพิเศษ, แจ้งเตือน Reorder Point |
 | **Module 5** | Workforce & Vendors | **Skill Matrix**, ตารางกะและอัตราค่าแรงช่าง, ทะเบียนผู้รับเหมา (**Vendor SLA / AMC**), ใบอนุญาตทำงานปลอดภัย (**PTW / LOTO**) |
 | **Module 6** | KPI, Analytics & Dashboard | สูตรมาตรฐาน **MTBF**, **MTTR**, **Availability**, **PM Compliance**, ต้นทุนแยก **Cost Center**, จอ **Andon TV Board** เรียลไทม์, ส่งออก **Excel (`.xlsx`)** ทุกตาราง |
-| **Module 7** | Security, Admin & Integration | **หน้า Login + เปลี่ยนรหัสผ่าน + RBAC 5 สิทธิ์**, **LINE Messaging API**, **IIoT / MQTT / PLC Gateway**, **ERP Webhook & Cost Summary** |
+| **Module 7** | Security, Admin & Integration | **หน้า Login + เปลี่ยนรหัสผ่าน + RBAC 5 สิทธิ์**, **LINE Messaging API**, **WideIOT Gateway (HTTP Webhook + Built-in MQTT Subscriber)**, **ERP Webhook & Cost Summary** |
+
+---
+
+## การเชื่อมต่อรับข้อมูลจริงจาก WideIOT Gateway (WG583 / WG585 / WG783 / WG793)
+
+1. **ผูกเครื่องจักรกับอุปกรณ์ WideIOT**: เข้าเมนู **M1: เครื่องจักร → + เพิ่มเครื่องจักร (หรือแก้ไขเครื่องจักร)** → ติ๊กเปิด **📡 รับข้อมูลจริงจาก WideIOT Gateway** แล้วกรอก `Gateway ID / SN` (และ `PLC / Device ID` กรณี 1 Gateway พ่วงหลาย PLC) พร้อมตั้งค่า Tag Mapping ของค่ามิเตอร์/สัญญาณ Alarm
+2. **ส่งข้อมูลเข้า CMMS ได้ 2 ช่องทาง**:
+   - **HTTP/HTTPS POST Webhook (แนะนำสำหรับ Cloud)**: ตั้งค่า HTTP Push บนอุปกรณ์ WideIOT ชี้มาที่ `POST https://factory-cmms-production.up.railway.app/api/integrations/wideiot/webhook` (รองรับ Header `X-Gateway-Token` หรือ `?token=...` หากตั้งรหัสความปลอดภัยไว้ใน M7)
+   - **Built-in MQTT Subscriber**: ตั้งค่า Broker Host / Port / Username / Password / Topic (เช่น `wideiot/#`) ในเมนู **M7: ระบบ & เชื่อมต่อ → WideIOT / MQTT Gateway** ระบบจะ Subscribe รับข้อมูล W-JSON อัปเดตมิเตอร์และสร้างใบงาน PM/PdM อัตโนมัติทันที
 
 ---
 
