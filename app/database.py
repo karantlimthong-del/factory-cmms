@@ -11,7 +11,7 @@ from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "data" / "cmms.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def get_db_path() -> Path:
@@ -399,10 +399,45 @@ def _backup_legacy_v1_if_needed(db_path: Path) -> None:
                 p.unlink()
 
 
+def _purge_v2_demo_data_if_needed(conn: sqlite3.Connection) -> None:
+    """One-time migration from v2 (demo-seeded DB) to v3 (clean production DB)."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if 0 < version < SCHEMA_VERSION:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        tables = [
+            "work_permits",
+            "inventory_transactions",
+            "wo_labor_logs",
+            "wo_tasks",
+            "work_orders",
+            "work_requests",
+            "pm_schedules",
+            "pm_template_tasks",
+            "pm_templates",
+            "vendors",
+            "technicians",
+            "asset_bom",
+            "inventory_balances",
+            "warehouses",
+            "parts",
+            "asset_meters",
+            "assets",
+            "locations",
+            "integration_logs",
+            "integration_configs",
+            "users",
+        ]
+        for tbl in tables:
+            conn.execute(f"DELETE FROM {tbl};")
+        conn.execute("DELETE FROM sqlite_sequence;")
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+
 def init_db() -> None:
-    """Create 7-Module CMMS v2 schema and set PRAGMA user_version."""
+    """Create 7-Module CMMS production schema and migrate any legacy v1/v2 demo DB cleanly."""
     db_path = get_db_path()
     _backup_legacy_v1_if_needed(db_path)
     with db_session() as conn:
         conn.executescript(SCHEMA_SQL)
+        _purge_v2_demo_data_if_needed(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")

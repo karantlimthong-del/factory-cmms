@@ -4,11 +4,8 @@ const API = {
   getAuthHeaders() {
     const headers = { "Content-Type": "application/json" };
     const token = localStorage.getItem("cmms_token");
-    const demoRole = localStorage.getItem("cmms_demo_role");
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
-    } else if (demoRole) {
-      headers["X-Demo-Role"] = demoRole;
     }
     return headers;
   },
@@ -115,9 +112,12 @@ const API = {
   login: (username, password) => API.request("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   checkSession: () => API.request("/api/auth/session"),
   logout: () => API.request("/api/auth/logout", { method: "POST" }),
+  changePassword: (current_password, new_password) =>
+    API.request("/api/auth/change-password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   getMe: () => API.request("/api/auth/me"),
   getUsers: () => API.request("/api/admin/users"),
   createUser: (d) => API.request("/api/admin/users", { method: "POST", body: JSON.stringify(d) }),
+  updateUser: (id, d) => API.request(`/api/admin/users/${id}`, { method: "PUT", body: JSON.stringify(d) }),
   deleteUser: (id) => API.request(`/api/admin/users/${id}`, { method: "DELETE" }),
   getIntegrationConfigs: () => API.request("/api/integrations/configs"),
   updateIntegrationConfig: (key, d) =>

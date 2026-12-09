@@ -1,36 +1,38 @@
-# FactoryCore CMMS v2.0 — 7-Module Industrial Architecture
+# FactoryCore CMMS v2.0 — 7-Module Industrial Architecture (Production Ready)
 
-[![Live on Railway](https://img.shields.io/badge/Live_Demo-Railway_Cloud-0B0D0E?style=for-the-badge&logo=railway)](https://factory-cmms-production.up.railway.app)
+[![Live on Railway](https://img.shields.io/badge/Live_App-Railway_Cloud-0B0D0E?style=for-the-badge&logo=railway)](https://factory-cmms-production.up.railway.app)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/karantlimthong-del/factory-cmms)
 
-ซอฟต์แวร์ **CMMS (Computerized Maintenance Management System)** ระดับโรงงานอุตสาหกรรม พัฒนาตามโครงสร้างมาตรฐาน **7 โมดูล (7-Module Architecture)** ด้วย **Python FastAPI + SQLite (ISO 14224) + Bilingual Web UI (TH/EN)**
+ซอฟต์แวร์ **CMMS (Computerized Maintenance Management System)** สำหรับโรงงานอุตสาหกรรม พัฒนาตามโครงสร้างมาตรฐาน **7 โมดูล (7-Module Architecture)** ด้วย **Python FastAPI + SQLite (ISO 14224) + Bilingual Web UI (TH/EN)** — พร้อมสำหรับใช้งานจริง (ไม่มีข้อมูลจำลองปะปน)
 
 ดูรายละเอียดสถาปัตยกรรมเต็มได้ที่ [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ---
 
-## ทดลองใช้งานออนไลน์ (Live Cloud Demo — Railway)
-
-เปิดใช้งานได้ทันทีทั้งบนคอมพิวเตอร์ แท็บเล็ต และมือถือ (รองรับฐานข้อมูลถาวรผ่าน Railway Persistent Volume `/app/data`):
+## ลิงก์ระบบออนไลน์ (Railway Cloud Production)
 
 - **หน้าโปรแกรมหลัก (Login Page)**: https://factory-cmms-production.up.railway.app
 - **จอ Andon TV Board (เรียลไทม์ 15 วิ)**: https://factory-cmms-production.up.railway.app/?view=andon
-- **สแกน QR แจ้งซ่อมหน้าเครื่อง (ไม่ต้องล็อกอิน)**: https://factory-cmms-production.up.railway.app/?qr=CNC-001
+- **สแกน QR แจ้งซ่อมหน้าเครื่อง (ไม่ต้องล็อกอิน)**: `https://factory-cmms-production.up.railway.app/?qr=<ASSET_CODE>`
 - **เอกสาร REST API (Swagger UI)**: https://factory-cmms-production.up.railway.app/docs
-
-### บัญชีทดสอบ RBAC *(รหัสผ่านทุกบัญชี: `cmms1234`)*
-
-| Username | บทบาท (Role) | ขอบเขตสิทธิ์หลัก |
-|---|---|---|
-| `admin` | **Admin** | จัดการครบทุกโมดูล, ผู้ใช้ RBAC, LINE Messaging, IIoT/MQTT, ERP Webhook |
-| `supervisor` | **Supervisor** | อนุมัติ Work Request → ออก WO, จ่ายงาน, อนุมัติ PTW/LOTO, ปิดงาน (ล็อกต้นทุน) |
-| `tech1` | **Technician** | รับใบงาน, บันทึก Checklist / Wrench Time Labor Logs, เบิกอะไหล่ |
-| `store1` | **Storekeeper** | รับเข้า/ปรับสต็อกอะไหล่หลายคลัง, จอง-คืนอะไหล่, Tool Crib |
-| `operator1` | **Requester** | แจ้งซ่อมหน้างาน (Work Request) และติดตามสถานะเครื่องจักร |
 
 ---
 
-## 7 โมดูลหลักที่พัฒนาครบถ้วน
+## ขั้นตอนเริ่มต้นใช้งานจริงครั้งแรก (First-Time Production Setup)
+
+1. **เข้าสู่ระบบด้วยบัญชีผู้ดูแลระบบเริ่มต้น**
+   - ค่าเริ่มต้นครั้งแรก: `CMMS_ADMIN_USERNAME` (ค่าเริ่มต้น `admin`) / `CMMS_ADMIN_PASSWORD`
+   - **สำคัญ**: หลังเข้าสู่ระบบครั้งแรก ให้คลิกที่ชื่อผู้ใช้มุมขวาบน → **เปลี่ยนรหัสผ่าน (Change Password)** ทันที
+2. **ตั้งค่าข้อมูลหลักของโรงงานตามลำดับ**
+   - **M1 (Locations & Assets)**: เพิ่มโครงสร้างสถานที่ (`Site → Area → Production Line` พร้อมรหัส Cost Center) → เพิ่มทะเบียนเครื่องจักร และพิมพ์ป้าย **QR Code** ติดหน้าเครื่อง
+   - **M4 (Warehouses & Parts)**: เพิ่มคลังจัดเก็บ/ชั้นวาง (`Warehouses & Bins`) → เพิ่มรายการอะไหล่และเครื่องมือพิเศษ (`Tool Crib`)
+   - **M5 (Workforce & Vendors)**: เพิ่มรายชื่อช่างซ่อมพร้อมทักษะ/อัตราค่าแรง และรายชื่อผู้รับเหมา
+   - **M7 (RBAC Users & Integrations)**: สร้างบัญชีผู้ใช้แยกตามบทบาท (`Supervisor`, `Technician`, `Storekeeper`, `Requester`) และตั้งค่า LINE Messaging API / MQTT / ERP Webhook
+   - **M3 & M2 (PM & Work Orders)**: สร้างแม่แบบ PM Checklist, ผูกตารางเวลา PM/PdM และเริ่มรับแจ้งซ่อมจริง
+
+---
+
+## 7 โมดูลหลักของระบบ
 
 | โมดูล | ชื่อโมดูล | ความสามารถหลัก |
 |---|---|---|
@@ -40,33 +42,19 @@
 | **Module 4** | Spare Parts & Inventory | หลายคลังจัดเก็บ (`warehouses` + `inventory_balances`), ยอด `On Hand / Reserved / Available`, จอง-ตัดเบิก-คืนผูก WO, **Tool Crib** ยืม-คืนเครื่องมือพิเศษ, แจ้งเตือน Reorder Point |
 | **Module 5** | Workforce & Vendors | **Skill Matrix**, ตารางกะและอัตราค่าแรงช่าง, ทะเบียนผู้รับเหมา (**Vendor SLA / AMC**), ใบอนุญาตทำงานปลอดภัย (**PTW / LOTO**) |
 | **Module 6** | KPI, Analytics & Dashboard | สูตรมาตรฐาน **MTBF**, **MTTR**, **Availability**, **PM Compliance**, ต้นทุนแยก **Cost Center**, จอ **Andon TV Board** เรียลไทม์, ส่งออก **Excel (`.xlsx`)** ทุกตาราง |
-| **Module 7** | Security, Admin & Integration | **หน้า Login + RBAC 5 สิทธิ์**, **LINE Messaging API**, **IIoT / MQTT / PLC Telemetry & Simulator**, **ERP Webhook & Cost Summary** |
+| **Module 7** | Security, Admin & Integration | **หน้า Login + เปลี่ยนรหัสผ่าน + RBAC 5 สิทธิ์**, **LINE Messaging API**, **IIoT / MQTT / PLC Gateway**, **ERP Webhook & Cost Summary** |
 
 ---
 
-## วิธีรันใช้งานบนเครื่อง (Local Quick Start)
+## วิธีรันใช้งานบนเครื่อง (Local Run & Tests)
 
-### 1. รันเซิร์ฟเวอร์ (Windows)
-ดับเบิลคลิก `start.bat` หรือรันผ่าน PowerShell:
 ```powershell
+# รันเซิร์ฟเวอร์ในเครื่อง (หรือดับเบิลคลิก start.bat)
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-- **หน้าโปรแกรม CMMS**: http://127.0.0.1:8000
-- **จอ Andon TV Board**: http://127.0.0.1:8000/?view=andon
-- **สแกน QR แจ้งซ่อมหน้าเครื่อง**: http://127.0.0.1:8000/?qr=CNC-001
-- **เอกสาร REST API (Swagger)**: http://127.0.0.1:8000/docs
 
-### 2. การ Deploy ขึ้น Cloud (Docker / Railway / Render / Codespaces)
-- **Railway**: ใช้ `Dockerfile` + `railway.toml` และตั้งค่า Volume ที่ `/app/data` พร้อมตัวแปร `CMMS_DB_PATH=/app/data/cmms.db`
-- **Render**: กดปุ่ม **Deploy to Render** ด้านบน (ใช้ `render.yaml`)
-- **GitHub Codespaces**: กด `Code → Codespaces → Create codespace on main` (ใช้ `.devcontainer/devcontainer.json`)
-
-### 3. เชื่อมต่อ MQTT Broker จริง (Optional IIoT Bridge)
-```powershell
-.venv\Scripts\python.exe scripts/mqtt_bridge.py
-```
-
-### 4. รันชุดทดสอบอัตโนมัติ (Automated Tests)
-```powershell
+# รันชุดทดสอบอัตโนมัติ
 .venv\Scripts\python.exe -m pytest -v
+
+# รันตัวเชื่อม MQTT Broker (กรณีเชื่อม PLC / IIoT ในโรงงาน)
+.venv\Scripts\python.exe scripts/mqtt_bridge.py
 ```

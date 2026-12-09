@@ -1,4 +1,4 @@
-"""Authentication, password hashing (PBKDF2), signed tokens, and RBAC dependencies."""
+"""Authentication, password hashing (PBKDF2), signed tokens, and strict production RBAC dependencies."""
 
 from __future__ import annotations
 
@@ -104,54 +104,20 @@ def _get_user_by_id(user_id: int) -> Optional[dict]:
         return u
 
 
-def _get_default_demo_user() -> dict:
-    """Fallback active session user for frictionless local evaluation when no Authorization header is passed."""
-    with db_session() as conn:
-        row = conn.execute(
-            "SELECT user_id, username, full_name, email, role, is_active FROM users WHERE role = 'Admin' AND is_active = 1 ORDER BY user_id ASC LIMIT 1"
-        ).fetchone()
-        if row:
-            u = dict(row)
-            u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
-            return u
-    return {
-        "user_id": 0,
-        "username": "system",
-        "full_name": "System Admin",
-        "email": "",
-        "role": "Admin",
-        "is_active": 1,
-        "permissions": sorted(ROLE_PERMISSIONS["Admin"]),
-    }
-
-
 def get_current_user(
     authorization: Optional[str] = Header(default=None),
-    x_demo_role: Optional[str] = Header(default=None),
 ) -> dict:
-    """Resolve authenticated user from Bearer token (or demo default for local evaluation)."""
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-        payload = decode_access_token(token)
-        if not payload:
-            raise HTTPException(status_code=401, detail="Invalid or expired access token.")
-        user = _get_user_by_id(int(payload["uid"]))
-        if not user:
-            raise HTTPException(status_code=401, detail="User account inactive or not found.")
-        return user
-
-    if x_demo_role and x_demo_role in VALID_ROLES:
-        with db_session() as conn:
-            row = conn.execute(
-                "SELECT user_id, username, full_name, email, role, is_active FROM users WHERE role = ? AND is_active = 1 LIMIT 1",
-                (x_demo_role,),
-            ).fetchone()
-            if row:
-                u = dict(row)
-                u["permissions"] = sorted(ROLE_PERMISSIONS.get(u["role"], set()))
-                return u
-
-    return _get_default_demo_user()
+    """Strictly resolve authenticated user from Bearer token in production."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
+    token = authorization[7:].strip()
+    payload = decode_access_token(token)
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid or expired access token.")
+    user = _get_user_by_id(int(payload["uid"]))
+    if not user:
+        raise HTTPException(status_code=401, detail="User account inactive or not found.")
+    return user
 
 
 def require_roles(*allowed_roles: str) -> Callable:

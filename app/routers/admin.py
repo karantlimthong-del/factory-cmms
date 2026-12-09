@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from app.database import db_session
 from app.schemas import (
+    ChangePasswordRequest,
     IntegrationConfigUpdate,
     IoTTelemetryIn,
     LineTestRequest,
@@ -91,6 +92,26 @@ def check_auth_session(authorization: str | None = Header(default=None)) -> dict
 def logout() -> dict:
     """Acknowledge client sign-out."""
     return {"logged_out": True}
+
+
+@router.post("/api/auth/change-password")
+def change_own_password(
+    payload: ChangePasswordRequest,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Allow an authenticated user to change their own password."""
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE user_id = ?",
+            (user["user_id"],),
+        ).fetchone()
+        if not row or not verify_password(payload.current_password, row["password_hash"]):
+            raise HTTPException(status_code=400, detail="รหัสผ่านปัจจุบันไม่ถูกต้อง (Incorrect current password).")
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE user_id = ?",
+            (hash_password(payload.new_password), user["user_id"]),
+        )
+    return {"updated": True}
 
 
 # ── RBAC User Management ──────────────────────────────────────────────────────

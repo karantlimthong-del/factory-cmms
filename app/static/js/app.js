@@ -122,14 +122,6 @@ const App = {
       await this.navigate("andon");
     };
 
-    document.getElementById("loginDemoGrid").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-demo-user]");
-      if (!btn) return;
-      document.getElementById("loginUsername").value = btn.dataset.demoUser;
-      document.getElementById("loginPassword").value = "cmms1234";
-      errBox.hidden = true;
-    });
-
     form.onsubmit = async (e) => {
       e.preventDefault();
       errBox.hidden = true;
@@ -140,7 +132,6 @@ const App = {
         const p = document.getElementById("loginPassword").value;
         const r = await API.login(u, p);
         localStorage.setItem("cmms_token", r.access_token);
-        localStorage.removeItem("cmms_demo_role");
         this.currentUser = r.user;
         document.getElementById("currentUserName").textContent = r.user.username;
         document.getElementById("currentUserRole").textContent = r.user.role;
@@ -448,6 +439,12 @@ const App = {
 
         // M7 Admin & Integrations
         case "new-user": this.openUserForm(); break;
+        case "edit-user": {
+          const users = await API.getUsers();
+          const u = users.find((x) => x.user_id === id);
+          if (u) this.openEditUserModal(u);
+          break;
+        }
         case "delete-user":
           if (confirm(t("action.confirmDelete"))) { await API.deleteUser(id); showToast(t("msg.deleted"), "success"); await this.renderCurrentView(true); }
           break;
@@ -517,12 +514,12 @@ const App = {
   },
   closeModal() { document.getElementById("modalOverlay").hidden = true; },
 
-  /* ── MODULE 7: ACCOUNT PROFILE & SWITCH USER MODAL ─────────────────────── */
+  /* ── MODULE 7: ACCOUNT PROFILE & CHANGE PASSWORD MODAL ─────────────────── */
   openAuthModal() {
     const u = this.currentUser;
     const perms = (u?.permissions || []).map((p) => `<span class="pill pill-info" style="font-size:11px">${esc(p)}</span>`).join(" ");
     this.openModal({
-      title: "🛡 Active User Session & RBAC Permissions",
+      title: "🛡 บัญชีผู้ใช้งานและเปลี่ยนรหัสผ่าน (Account & Password)",
       subtitle: u ? `${u.full_name} (${u.username}) — Role: ${u.role}` : "Guest Display Mode (Not Signed In)",
       size: "modal-sm",
       body: `
@@ -530,9 +527,26 @@ const App = {
           <div class="detail-section-title">Granted RBAC Permissions</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap">${perms || `<span style="color:var(--text-muted)">Read-only Guest / Public QR Access</span>`}</div>
         </div>
-        <p style="font-size:12.5px;color:var(--text-muted);margin:0">
-          Sign out to return to the full-screen Login Page or switch to another RBAC role account.
-        </p>
+        ${
+          u
+            ? `<form id="changePwForm" class="detail-section" style="margin-bottom:0">
+                 <div class="detail-section-title">เปลี่ยนรหัสผ่าน (Change Password)</div>
+                 <div class="form-grid">
+                   <div class="form-field full">
+                     <label class="form-label">รหัสผ่านปัจจุบัน (Current Password) *</label>
+                     <input type="password" name="current_password" class="input" required />
+                   </div>
+                   <div class="form-field full">
+                     <label class="form-label">รหัสผ่านใหม่ (New Password, อย่างน้อย 6 ตัวอักษร) *</label>
+                     <input type="password" name="new_password" class="input" minlength="6" required />
+                   </div>
+                   <div class="form-field full">
+                     <button type="submit" class="btn btn-primary btn-sm">🔑 บันทึกรหัสผ่านใหม่</button>
+                   </div>
+                 </div>
+               </form>`
+            : ""
+        }
       `,
       footer: `
         <button class="btn btn-secondary" id="authCancel">Close</button>
@@ -541,6 +555,21 @@ const App = {
     });
     document.getElementById("authCancel").onclick = () => this.closeModal();
     document.getElementById("authSignOutBtn").onclick = () => this.signOut();
+    const pwForm = document.getElementById("changePwForm");
+    if (pwForm) {
+      pwForm.onsubmit = async (e) => {
+        e.preventDefault();
+        if (!pwForm.reportValidity()) return;
+        const fd = new FormData(pwForm);
+        try {
+          await API.changePassword(fd.get("current_password"), fd.get("new_password"));
+          showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว (Password updated)", "success");
+          pwForm.reset();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      };
+    }
   },
 
   /* ── MODULE 1 MODALS: LOCATION, ASSET, QR TAG, DETAIL (BOM & METERS) ───── */
@@ -578,6 +607,10 @@ const App = {
   async openAssetForm(asset) {
     const isEdit = Boolean(asset);
     const [locs, allAssets] = await Promise.all([API.getLocations(), API.getAssets()]);
+    if (!locs.length) {
+      showToast("กรุณาเพิ่มสถานที่/สายการผลิต (Location) อย่างน้อย 1 รายการก่อนเพิ่มเครื่องจักร", "warning");
+      return this.openLocationForm();
+    }
     this.openModal({
       title: isEdit ? `Edit Asset: ${asset.asset_code}` : t("action.newAsset"),
       body: `
@@ -641,7 +674,7 @@ const App = {
           <div style="font-size:10.5px;color:#64748b;word-break:break-all">${esc(scanTarget)}</div>
         </div>`,
       footer: `
-        <button class="btn btn-warning" id="qrTestScanBtn">⚡ Simulate Scan (Open WR)</button>
+        <button class="btn btn-warning" id="qrTestScanBtn">⚡ เปิดฟอร์มแจ้งซ่อม (Open WR)</button>
         <button class="btn btn-secondary" id="qrPrintBtn">🖨 Print Tag</button>
         <button class="btn btn-primary" id="qrCloseBtn">Close</button>
       `,
@@ -753,6 +786,10 @@ const App = {
   /* ── MODULE 2 MODALS: WORK REQUEST (QR), CONVERT, CREATE WO, DETAIL WO ─── */
   async openWorkRequestModal(qrAssetCode = null) {
     const assets = await API.getAssets();
+    if (!assets.length) {
+      showToast("ยังไม่มีข้อมูลเครื่องจักรในระบบ กรุณาเพิ่มเครื่องจักรในเมนู M1 ก่อน", "warning");
+      return;
+    }
     let matched = qrAssetCode ? assets.find((a) => a.asset_code.toUpperCase() === qrAssetCode.toUpperCase()) : null;
     this.openModal({
       title: qrAssetCode ? `📱 QR Quick Breakdown Report: ${qrAssetCode}` : `⚡ ${t("action.quickReq")}`,
@@ -816,6 +853,10 @@ const App = {
 
   async openWorkOrderForm() {
     const [assets, techs, vendors] = await Promise.all([API.getAssets(), API.getTechnicians(), API.getVendors()]);
+    if (!assets.length) {
+      showToast("กรุณาเพิ่มเครื่องจักรในเมนู M1: Assets ก่อนสร้างใบสั่งงาน", "warning");
+      return;
+    }
     this.openModal({
       title: t("action.newWO"),
       body: `
@@ -1056,6 +1097,14 @@ Attach inspection photo | Photo | |</textarea>
 
   async openPMScheduleForm() {
     const [tpls, assets, techs] = await Promise.all([API.getPMTemplates(), API.getAssets(), API.getTechnicians()]);
+    if (!tpls.length) {
+      showToast("กรุณาสร้างแม่แบบรายการตรวจเช็ค (PM Template) ก่อนตั้งแผน PM", "warning");
+      return this.openPMTemplateForm();
+    }
+    if (!assets.length) {
+      showToast("กรุณาเพิ่มเครื่องจักรในเมนู M1: Assets ก่อนตั้งแผน PM", "warning");
+      return;
+    }
     this.openModal({
       title: t("action.newPMSched"),
       body: `
@@ -1098,8 +1147,8 @@ Attach inspection photo | Photo | |</textarea>
           <div class="form-field"><label class="form-label">Category</label><input name="category" class="input" value="Bearings" /></div>
           <div class="form-field"><label class="form-label">Name (EN) *</label><input name="name" class="input" required /></div>
           <div class="form-field"><label class="form-label">Name (TH)</label><input name="name_th" class="input" /></div>
-          <div class="form-field"><label class="form-label">Warehouse / Bin</label><select name="warehouse_id" class="select">${whs.map((w) => `<option value="${w.warehouse_id}">${esc(w.name)} (${esc(w.bin_location)})</option>`).join("")}</select></div>
-          <div class="form-field"><label class="form-label">Opening Qty</label><input name="initial_qty" type="number" min="0" value="10" class="input" /></div>
+          <div class="form-field"><label class="form-label">Warehouse / Bin</label><select name="warehouse_id" class="select">${whs.length ? whs.map((w) => `<option value="${w.warehouse_id}">${esc(w.name)} (${esc(w.bin_location)})</option>`).join("") : `<option value="">(ยังไม่มีคลัง — สร้างในแท็บ Warehouses ภายหลัง)</option>`}</select></div>
+          <div class="form-field"><label class="form-label">Opening Qty</label><input name="initial_qty" type="number" min="0" value="0" class="input" /></div>
           <div class="form-field"><label class="form-label">Min Stock</label><input name="min_stock" type="number" min="0" value="3" class="input" /></div>
           <div class="form-field"><label class="form-label">Reorder Point</label><input name="reorder_point" type="number" min="0" value="5" class="input" /></div>
           <div class="form-field"><label class="form-label">UOM</label><input name="uom" class="input" value="pcs" /></div>
@@ -1116,7 +1165,7 @@ Attach inspection photo | Photo | |</textarea>
       await API.createPart({
         part_number: d.part_number, name: d.name, name_th: d.name_th, category: d.category,
         uom: d.uom, unit_cost: Number(d.unit_cost), min_stock: Number(d.min_stock),
-        reorder_point: Number(d.reorder_point), warehouse_id: Number(d.warehouse_id),
+        reorder_point: Number(d.reorder_point), warehouse_id: d.warehouse_id ? Number(d.warehouse_id) : null,
         initial_qty: Number(d.initial_qty), is_tool: f.querySelector('[name="is_tool"]').checked,
       });
       showToast(t("msg.saved"), "success");
@@ -1150,6 +1199,10 @@ Attach inspection photo | Photo | |</textarea>
 
   async openPartTxModal(partId) {
     const [p, whs] = await Promise.all([API.getPart(partId), API.getWarehouses()]);
+    if (!whs.length) {
+      showToast("กรุณาเพิ่มคลังจัดเก็บ (Warehouse & Bin) ในแท็บ Warehouses ก่อนทำรายการสต็อก", "warning");
+      return this.openWarehouseForm();
+    }
     const txOpts = p.is_tool ? ["ToolBorrow", "ToolReturn", "Receive", "Adjust"] : ["Receive", "Issue", "Return", "Reserve", "Release", "Adjust"];
     this.openModal({
       title: `Stock Transaction: ${p.part_number}`,
@@ -1263,6 +1316,10 @@ Attach inspection photo | Photo | |</textarea>
 
   async openPermitForm() {
     const wos = await API.getWorkOrders({ status: "active" });
+    if (!wos.length) {
+      showToast("ยังไม่มีใบสั่งงาน (Work Order) ที่เปิดดำเนินการอยู่สำหรับผูกใบอนุญาต PTW/LOTO", "warning");
+      return;
+    }
     this.openModal({
       title: t("action.newPermit"),
       size: "modal-sm",
@@ -1305,6 +1362,42 @@ Attach inspection photo | Photo | |</textarea>
       const f = document.getElementById("uForm");
       if (!f.reportValidity()) return;
       await API.createUser(Object.fromEntries(new FormData(f).entries()));
+      showToast(t("msg.saved"), "success");
+      this.closeModal();
+      await this.renderCurrentView(true);
+    };
+  },
+
+  openEditUserModal(u) {
+    this.openModal({
+      title: `Edit User: ${u.username}`,
+      size: "modal-sm",
+      body: `
+        <form id="uEditForm" class="form-grid">
+          <div class="form-field full"><label class="form-label">Full Name *</label><input name="full_name" class="input" required value="${esc(u.full_name)}" /></div>
+          <div class="form-field"><label class="form-label">Email</label><input name="email" type="email" class="input" value="${esc(u.email || "")}" /></div>
+          <div class="form-field"><label class="form-label">Role (RBAC)</label>
+            <select name="role" class="select">${["Admin", "Supervisor", "Technician", "Storekeeper", "Requester"].map((r) => `<option ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select>
+          </div>
+          <div class="form-field full"><label class="form-label">Reset Password (เว้นว่างหากไม่ต้องการเปลี่ยน)</label><input name="password" type="password" class="input" minlength="6" placeholder="Leave blank to keep current password" /></div>
+          <div class="form-field full"><label class="checkbox-row"><input type="checkbox" name="is_active" ${u.is_active ? "checked" : ""} /> Active Account</label></div>
+        </form>`,
+      footer: `<button class="btn btn-secondary" id="ueC">Cancel</button><button class="btn btn-primary" id="ueS">Save Changes</button>`,
+    });
+    document.getElementById("ueC").onclick = () => this.closeModal();
+    document.getElementById("ueS").onclick = async () => {
+      const f = document.getElementById("uEditForm");
+      if (!f.reportValidity()) return;
+      const fd = new FormData(f);
+      const payload = {
+        full_name: fd.get("full_name"),
+        email: fd.get("email"),
+        role: fd.get("role"),
+        is_active: f.querySelector('[name="is_active"]').checked,
+      };
+      const pw = (fd.get("password") || "").trim();
+      if (pw) payload.password = pw;
+      await API.updateUser(u.user_id, payload);
       showToast(t("msg.saved"), "success");
       this.closeModal();
       await this.renderCurrentView(true);

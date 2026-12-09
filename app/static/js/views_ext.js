@@ -119,7 +119,7 @@ const ViewsExt = {
       <div class="subtabs">
         <button class="subtab-btn ${subtab === "users" ? "active" : ""}" data-subtab="users">🛡 RBAC Users (${users.length})</button>
         <button class="subtab-btn ${subtab === "line" ? "active" : ""}" data-subtab="line">💬 LINE Messaging API</button>
-        <button class="subtab-btn ${subtab === "iot" ? "active" : ""}" data-subtab="iot">📡 IIoT / MQTT / PLC Simulator</button>
+        <button class="subtab-btn ${subtab === "iot" ? "active" : ""}" data-subtab="iot">📡 IIoT / MQTT / PLC Gateway</button>
         <button class="subtab-btn ${subtab === "erp" ? "active" : ""}" data-subtab="erp">🏛 ERP Webhook & Cost Centers</button>
         <button class="subtab-btn ${subtab === "logs" ? "active" : ""}" data-subtab="logs">📜 Integration Logs (${logs.length})</button>
       </div>
@@ -158,7 +158,7 @@ const ViewsExt = {
               <p style="font-size:12.5px;color:var(--text-muted);margin-top:0">Test sending an alert to LINE OA/Group. If disabled or token empty, it records a safe DryRun event in Integration Logs.</p>
               <div class="form-field" style="margin-bottom:12px">
                 <label class="form-label">Test Message</label>
-                <textarea id="lineTestMsg" class="textarea">[FactoryCore CMMS] ทดสอบแจ้งเตือนฉุกเฉิน: INJ-001 แรงดันไฮดรอลิกต่ำกว่ามาตรฐาน</textarea>
+                <textarea id="lineTestMsg" class="textarea">[FactoryCore CMMS] ทดสอบการเชื่อมต่อระบบแจ้งเตือน LINE Messaging API</textarea>
               </div>
               <button class="btn btn-success" data-action="send-line-test">📨 Send Test Push</button>
             </div>
@@ -167,41 +167,45 @@ const ViewsExt = {
     }
 
     if (subtab === "iot") {
-      const iotCfg = configs.iot_mqtt || { is_enabled: true, config_value: {} };
+      const iotCfg = configs.iot_mqtt || { is_enabled: false, config_value: {} };
       const v = iotCfg.config_value || {};
+      const hasAssets = (assets || []).length > 0;
       return `
         ${tabs}
         <div class="grid-2-equal">
           <div class="card">
-            <div class="card-header"><h3 class="card-title">📡 Live IIoT / PLC Sensor Telemetry Simulator</h3></div>
+            <div class="card-header"><h3 class="card-title">📡 IIoT / PLC Telemetry Ingestion Test</h3></div>
             <div class="card-body">
               <p style="font-size:12.5px;color:var(--text-muted);margin-top:0">
-                Simulate an MQTT/PLC reading to <code>POST /api/integrations/iot/telemetry</code>.
-                Try sending <strong>Vibration = 5.4 mm/s</strong> on <code>CNC-001-SPDL</code> (threshold 4.5 mm/s) or <strong>Run Hours = 32050</strong> on <code>COMP-001</code> to watch a <strong>PdM / Meter Work Order auto-trigger live!</strong>
+                Push a sensor or meter reading to <code>POST /api/integrations/iot/telemetry</code> to verify automatic meter updates and Condition/Meter PM rules.
               </p>
-              <form id="iotSimForm" class="form-grid">
-                <div class="form-field">
-                  <label class="form-label">Asset Code</label>
-                  <select name="asset_code" class="select">
-                    ${(assets || []).map((a) => `<option value="${esc(a.asset_code)}" ${a.asset_code === "CNC-001-SPDL" ? "selected" : ""}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label class="form-label">Meter / Sensor Type</label>
-                  <input name="meter_type" class="input" value="Vibration" />
-                </div>
-                <div class="form-field">
-                  <label class="form-label">Measured Value</label>
-                  <input name="value" type="number" step="0.1" class="input" value="5.4" />
-                </div>
-                <div class="form-field">
-                  <label class="form-label">Unit</label>
-                  <input name="unit" class="input" value="mm/s" />
-                </div>
-                <div class="form-field full">
-                  <button type="button" class="btn btn-primary" data-action="send-iot-sim">⚡ Send Sensor Telemetry & Evaluate PdM</button>
-                </div>
-              </form>
+              ${
+                hasAssets
+                  ? `<form id="iotSimForm" class="form-grid">
+                      <div class="form-field">
+                        <label class="form-label">Asset Code</label>
+                        <select name="asset_code" class="select">
+                          ${(assets || []).map((a) => `<option value="${esc(a.asset_code)}">${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}
+                        </select>
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label">Meter / Sensor Type</label>
+                        <input name="meter_type" class="input" value="Run Hours" required />
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label">Measured Value</label>
+                        <input name="value" type="number" step="0.1" class="input" value="0" required />
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label">Unit</label>
+                        <input name="unit" class="input" value="hrs" />
+                      </div>
+                      <div class="form-field full">
+                        <button type="button" class="btn btn-primary" data-action="send-iot-sim">⚡ Send Telemetry Reading</button>
+                      </div>
+                    </form>`
+                  : `<div class="empty-state">กรุณาเพิ่มเครื่องจักรในเมนู M1: Assets ก่อนทดสอบส่งค่า Telemetry</div>`
+              }
             </div>
           </div>
           <div class="card">
@@ -305,7 +309,12 @@ const ViewsExt = {
         <td>${esc(u.email || "-")}</td>
         <td><span class="pill ${u.role === "Admin" ? "pill-red" : u.role === "Supervisor" ? "pill-purple" : u.role === "Technician" ? "pill-blue" : u.role === "Storekeeper" ? "pill-amber" : "pill-gray"}">${esc(u.role)}</span></td>
         <td><span class="pill ${u.is_active ? "pill-green" : "pill-gray"}">${u.is_active ? "Active" : "Disabled"}</span></td>
-        <td><div class="row-actions"><button class="btn btn-ghost btn-xs" data-action="delete-user" data-id="${u.user_id}">✕</button></div></td>
+        <td>
+          <div class="row-actions">
+            <button class="btn btn-secondary btn-xs" data-action="edit-user" data-id="${u.user_id}">✎ Edit / Reset PW</button>
+            <button class="btn btn-ghost btn-xs" data-action="delete-user" data-id="${u.user_id}">✕</button>
+          </div>
+        </td>
       </tr>`
       )
       .join("");
@@ -313,7 +322,7 @@ const ViewsExt = {
     return `
       ${tabs}
       <div class="toolbar">
-        <div class="toolbar-group"><span style="font-size:12.5px;color:var(--text-muted)">5 RBAC Roles: Admin · Supervisor · Technician · Storekeeper · Requester (Default demo password: <code>cmms1234</code>)</span></div>
+        <div class="toolbar-group"><span style="font-size:12.5px;color:var(--text-muted)">RBAC Roles: Admin · Supervisor · Technician · Storekeeper · Requester</span></div>
         <button class="btn btn-primary btn-sm" data-action="new-user">+ ${esc(t("action.newUser"))}</button>
       </div>
       <div class="card"><div class="table-wrap"><table class="data-table">

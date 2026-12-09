@@ -1,8 +1,9 @@
-"""Comprehensive automated test suite verifying all 7 Modules of FactoryCore CMMS v2.0."""
+"""Production-mode automated test suite verifying clean bootstrap, v2->v3 demo purge, strict RBAC auth, and all 7 Modules."""
 
 from __future__ import annotations
 
 import io
+import sqlite3
 from pathlib import Path
 
 import openpyxl
@@ -12,226 +13,271 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Isolated 7-Module SQLite DB per test."""
-    db_file = tmp_path / "test_cmms_v2.db"
+    """Isolated clean production SQLite DB per test."""
+    db_file = tmp_path / "prod_cmms.db"
     monkeypatch.setenv("CMMS_DB_PATH", str(db_file))
+    monkeypatch.setenv("CMMS_ADMIN_USERNAME", "admin")
+    monkeypatch.setenv("CMMS_ADMIN_PASSWORD", "Admin@1234")
     from app.main import app
 
     with TestClient(app) as c:
         yield c
 
 
-def test_module1_asset_hierarchy_bom_meters_and_qr(client: TestClient):
-    # ISO 14224 recursive hierarchy tree
-    tree = client.get("/api/assets/hierarchy")
-    assert tree.status_code == 200
-    assert tree.json()[0]["location_type"] == "Site"
-
-    # Real scannable QR SVG generated via segno
-    assets = client.get("/api/assets").json()
-    cnc = next(a for a in assets if a["asset_code"] == "CNC-001")
-    qr_res = client.get(f"/api/assets/{cnc['asset_id']}/qr.svg")
-    assert qr_res.status_code == 200
-    assert "<svg" in qr_res.text
-
-    # Asset detail includes meters, BOM, and child sub-assemblies
-    detail = client.get(f"/api/assets/{cnc['asset_id']}").json()
-    assert len(detail["children"]) >= 1
-    assert len(detail["bom"]) >= 1
-    assert len(detail["meters"]) >= 1
+@pytest.fixture()
+def auth_headers(client: TestClient) -> dict[str, str]:
+    """Authenticate as initial Admin and return Bearer authorization headers."""
+    res = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@1234"})
+    assert res.status_code == 200
+    token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
-def test_module2_work_request_to_wo_state_machine_and_closed_lock(client: TestClient):
-    # Frictionless QR work request creation (public, no auth required)
-    req_res = client.post(
+def test_clean_production_bootstrap_has_zero_simulated_data(client: TestClient, auth_headers: dict):
+    # No demo UI elements on Login page
+    html = client.get("/").text
+    assert 'id="loginScreen"' in html
+    assert "loginDemoGrid" not in html
+    assert "cmms1234" not in html
+
+    # Database starts 100% clean: 0 assets, 0 locations, 0 WOs, 0 parts, 0 techs, ONLY 1 admin user
+    assert client.get("/api/assets").json() == []
+    assert client.get("/api/locations").json() == []
+    assert client.get("/api/work-orders").json() == []
+    assert client.get("/api/work-requests").json() == []
+    assert client.get("/api/parts").json() == []
+    assert client.get("/api/warehouses").json() == []
+    assert client.get("/api/pm/templates").json() == []
+    assert client.get("/api/pm/schedules").json() == []
+    assert client.get("/api/workforce/technicians").json() == []
+    assert client.get("/api/workforce/vendors").json() == []
+
+    users = client.get("/api/admin/users", headers=auth_headers).json()
+    assert len(users) == 1
+    assert users[0]["username"] == "admin"
+    assert users[0]["role"] == "Admin"
+
+    # Dashboard & Andon render cleanly on empty production database without division-by-zero
+    dash = client.get("/api/dashboard").json()
+    assert dash["assets"]["total"] == 0
+    assert dash["work_orders"]["total"] == 0
+    assert client.get("/api/andon").status_code == 200
+
+
+def test_v2_demo_db_auto_purged_once_to_v3_and_v3_data_preserved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    db_file = tmp_path / "legacy_v2.db"
+    monkeypatch.setenv("CMMS_DB_PATH", str(db_file))
+    from app.database import SCHEMA_SQL, init_db
+    from app.seed import seed_if_empty
+
+    # Simulate an existing v2 demo database with fake rows
+    conn = sqlite3.connect(str(db_file))
+    conn.executescript(SCHEMA_SQL)
+    conn.execute("INSERT INTO locations (location_code, location_type, name, created_at) VALUES ('DEMO-LOC', 'Site', 'Fake Demo Plant', '2026-01-01')")
+    conn.execute("INSERT INTO users (username, full_name, password_hash, role, is_active, created_at) VALUES ('tech1', 'Demo Tech', 'x', 'Technician', 1, '2026-01-01')")
+    conn.execute("PRAGMA user_version = 2;")
+    conn.commit()
+    conn.close()
+
+    # Booting production v3 purges v2 demo data once and bootstraps clean admin
+    init_db()
+    seed_if_empty()
+
+    conn = sqlite3.connect(str(db_file))
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0
+    users = conn.execute("SELECT username FROM users").fetchall()
+    assert [u[0] for u in users] == ["admin"]
+
+    # Insert real production data, re-run init_db() -> MUST be preserved on subsequent restarts!
+    conn.execute("INSERT INTO locations (location_code, location_type, name, created_at) VALUES ('REAL-PLANT', 'Site', 'Real Factory', '2026-12-09')")
+    conn.commit()
+    conn.close()
+
+    init_db()
+    seed_if_empty()
+
+    conn = sqlite3.connect(str(db_file))
+    assert conn.execute("SELECT COUNT(*) FROM locations WHERE location_code = 'REAL-PLANT'").fetchone()[0] == 1
+    conn.close()
+
+
+def test_strict_auth_and_change_password_flow(client: TestClient, auth_headers: dict):
+    # Unauthenticated calls to protected endpoints are strictly rejected with 401
+    assert client.get("/api/admin/users").status_code == 401
+    assert client.post("/api/locations", json={"location_code": "L1", "name": "Line 1"}).status_code == 401
+
+    # Change own password
+    wrong_curr = client.post(
+        "/api/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "WrongPassword", "new_password": "NewSecurePassword!99"},
+    )
+    assert wrong_curr.status_code == 400
+
+    changed = client.post(
+        "/api/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "Admin@1234", "new_password": "NewSecurePassword!99"},
+    )
+    assert changed.status_code == 200
+
+    # Old password no longer works; new password succeeds
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "Admin@1234"}).status_code == 401
+    relogin = client.post("/api/auth/login", json={"username": "admin", "password": "NewSecurePassword!99"})
+    assert relogin.status_code == 200
+
+
+def test_end_to_end_7_modules_from_clean_production_db(client: TestClient, auth_headers: dict):
+    # M1: Create Location + Machine + Sensor Meter + QR SVG
+    loc = client.post(
+        "/api/locations",
+        headers=auth_headers,
+        json={"location_code": "LINE-01", "location_type": "Line", "name": "Production Line 1", "cost_center": "CC-100"},
+    ).json()
+    asset = client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={"asset_code": "MCH-001", "name": "Main Press #1", "location_id": loc["location_id"], "criticality": "A"},
+    ).json()
+    assert "<svg" in client.get(f"/api/assets/{asset['asset_id']}/qr.svg").text
+    vib_meter = client.post(
+        f"/api/assets/{asset['asset_id']}/meters",
+        headers=auth_headers,
+        json={"meter_type": "Vibration", "current_reading": 1.5, "unit": "mm/s"},
+    ).json()
+
+    # M4: Create Warehouse + Spare Part + Asset BOM + Reserve/Issue
+    wh = client.post(
+        "/api/warehouses",
+        headers=auth_headers,
+        json={"name": "Main Store", "bin_location": "A-01"},
+    ).json()
+    part = client.post(
+        "/api/parts",
+        headers=auth_headers,
+        json={
+            "part_number": "SP-001",
+            "name": "Hydraulic Seal",
+            "uom": "set",
+            "unit_cost": 1200.0,
+            "warehouse_id": wh["warehouse_id"],
+            "initial_qty": 10,
+        },
+    ).json()
+    assert client.post(
+        f"/api/assets/{asset['asset_id']}/bom",
+        headers=auth_headers,
+        json={"part_id": part["part_id"], "quantity_required": 1},
+    ).status_code == 201
+
+    # M5: Create Technician & Vendor
+    tech = client.post(
+        "/api/workforce/technicians",
+        headers=auth_headers,
+        json={"employee_code": "T-001", "full_name": "Somchai", "skills": ["Hydraulics"], "hourly_rate": 400.0},
+    ).json()
+    assert client.post(
+        "/api/workforce/vendors",
+        headers=auth_headers,
+        json={"company_name": "OEM Service Co.", "sla_hours": 12},
+    ).status_code == 201
+
+    # M2: Public QR Work Request -> Supervisor/Admin Convert -> Labor -> Issue Part -> PTW -> Close
+    wr = client.post(
         "/api/work-requests",
-        json={"asset_code": "CONV-001", "requester_name": "Line C Op", "symptom": "Roller jamming", "priority": "High"},
+        json={"asset_code": "MCH-001", "requester_name": "Operator A", "symptom": "Oil leak", "priority": "High"},
     )
-    assert req_res.status_code == 201
-    req_id = req_res.json()["request_id"]
-
-    # Supervisor approves and converts WR -> WO
-    techs = client.get("/api/workforce/technicians").json()
+    assert wr.status_code == 201
     conv = client.post(
-        f"/api/work-requests/{req_id}/convert",
-        json={"assigned_tech_id": techs[0]["tech_id"], "wo_type": "CM"},
-    )
-    assert conv.status_code == 201
-    wo_id = conv.json()["wo_id"]
+        f"/api/work-requests/{wr.json()['request_id']}/convert",
+        headers=auth_headers,
+        json={"assigned_tech_id": tech["tech_id"], "wo_type": "CM"},
+    ).json()
+    wo_id = conv["wo_id"]
 
-    # Log technician labor (wrench time + hourly rate snapshot)
-    lb = client.post(
+    assert client.post(
         f"/api/work-orders/{wo_id}/labor",
-        json={"tech_id": techs[0]["tech_id"], "hours_worked": 2.0, "notes": "Cleared jam"},
-    )
-    assert lb.status_code == 201
-    wo = client.get(f"/api/work-orders/{wo_id}").json()
-    assert wo["labor_cost"] == round(2.0 * techs[0]["hourly_rate"], 2)
+        headers=auth_headers,
+        json={"tech_id": tech["tech_id"], "hours_worked": 2.5},
+    ).status_code == 201
+    assert client.post(
+        f"/api/work-orders/{wo_id}/parts",
+        headers=auth_headers,
+        json={"part_id": part["part_id"], "warehouse_id": wh["warehouse_id"], "tx_type": "Issue", "qty": 1},
+    ).status_code == 201
 
-    # Move through state machine to Closed -> locks costs
+    ptw = client.post(
+        "/api/workforce/permits",
+        headers=auth_headers,
+        json={"wo_id": wo_id, "permit_type": "LOTO", "hazards": "High pressure"},
+    ).json()
+    assert client.patch(
+        f"/api/workforce/permits/{ptw['permit_id']}",
+        headers=auth_headers,
+        json={"status": "Active"},
+    ).status_code == 200
+
     closed = client.put(
         f"/api/work-orders/{wo_id}",
-        json={"status": "Closed", "problem_code": "JAM", "cause_code": "DEBRIS", "action_code": "CLEAN"},
+        headers=auth_headers,
+        json={"status": "Closed", "problem_code": "LEAK", "cause_code": "SEAL", "action_code": "REPLACE"},
     )
     assert closed.status_code == 200
-    assert closed.json()["status"] == "Closed"
+    assert closed.json()["total_cost"] == 2200.0  # (2.5 * 400) + 1200
 
-    # Attempting to log more labor on Closed WO is rejected (400)
-    blocked = client.post(
-        f"/api/work-orders/{wo_id}/labor",
-        json={"tech_id": techs[0]["tech_id"], "hours_worked": 1.0},
+    # M3 & M7: PM Template + Condition PdM Schedule + IIoT Telemetry Auto-Trigger + Fail -> Auto-CM
+    tpl = client.post(
+        "/api/pm/templates",
+        headers=auth_headers,
+        json={
+            "title": "Vibration Diagnostic",
+            "estimated_hours": 1.5,
+            "tasks": [{"step_no": 1, "instruction": "Check vibration", "input_type": "Number", "min_standard": 0.0, "max_standard": 4.5}],
+        },
+    ).json()
+    client.post(
+        "/api/pm/schedules",
+        headers=auth_headers,
+        json={
+            "pm_id": tpl["pm_id"],
+            "asset_id": asset["asset_id"],
+            "assigned_tech_id": tech["tech_id"],
+            "trigger_type": "Condition",
+            "meter_id": vib_meter["meter_id"],
+            "condition_threshold": 4.5,
+        },
     )
-    assert blocked.status_code == 400
 
-
-def test_module3_pm_trigger_and_fail_auto_cm_loop(client: TestClient):
-    # Trigger a PM schedule manually
-    scheds = client.get("/api/pm/schedules").json()
-    time_pm = next(s for s in scheds if s["trigger_type"] == "Time")
-    trig = client.post(f"/api/pm/schedules/{time_pm['schedule_id']}/trigger")
-    assert trig.status_code == 201
-    wo_id = trig.json()["wo_id"]
-
-    # Fetch generated WO tasks & fail a Number task (out of standard range)
-    wo = client.get(f"/api/work-orders/{wo_id}").json()
-    num_task = next(tk for tk in wo["tasks"] if tk["input_type"] == "Number")
-    upd = client.patch(
-        f"/api/work-orders/{wo_id}/tasks/{num_task['task_id']}",
-        json={"input_value": "999", "is_completed": True, "auto_create_cm_on_fail": True},
-    )
-    assert upd.status_code == 200
-    res = upd.json()
-    assert res["is_abnormal"] == 1
-    assert res["auto_created_cm"] is not None
-    assert res["auto_created_cm"]["wo_number"].startswith("WO-")
-
-    # Calendar & Technician Load Leveling endpoint
-    cal = client.get("/api/pm/calendar")
-    assert cal.status_code == 200
-    assert "technician_load" in cal.json()
-
-
-def test_module4_multi_warehouse_reserve_issue_return_and_tool_crib(client: TestClient):
-    parts = client.get("/api/parts").json()
-    bearing = next(p for p in parts if p["part_number"] == "SP-BRG-6205")
-    wh_id = bearing["balances"][0]["warehouse_id"]
-    orig_avail = bearing["qty_available"]
-
-    # Reserve 2 pcs -> available drops by 2, on_hand unchanged
-    r1 = client.post(
-        f"/api/parts/{bearing['part_id']}/transactions",
-        json={"warehouse_id": wh_id, "tx_type": "Reserve", "qty": 2, "reference": "PM-RESERVE"},
-    )
-    assert r1.status_code == 201
-    assert r1.json()["qty_available"] == orig_avail - 2
-
-    # Issue 2 pcs -> consumes reserved first
-    r2 = client.post(
-        f"/api/parts/{bearing['part_id']}/transactions",
-        json={"warehouse_id": wh_id, "tx_type": "Issue", "qty": 2, "reference": "WO-ISSUE"},
-    )
-    assert r2.status_code == 201
-    assert r2.json()["qty_on_hand"] == bearing["qty_on_hand"] - 2
-
-    # Tool Crib borrow & return
-    tool = next(p for p in parts if p["is_tool"])
-    twh = tool["balances"][0]["warehouse_id"]
-    tb = client.post(
-        f"/api/parts/{tool['part_id']}/transactions",
-        json={"warehouse_id": twh, "tx_type": "ToolBorrow", "qty": 1, "reference": "TECH-001"},
-    )
-    assert tb.status_code == 201
-
-
-def test_module5_workforce_vendors_and_ptw_loto(client: TestClient):
-    assert len(client.get("/api/workforce/technicians").json()) >= 4
-    assert len(client.get("/api/workforce/vendors").json()) >= 3
-    permits = client.get("/api/workforce/permits").json()
-    pending = next(p for p in permits if p["status"] == "Pending")
-
-    # Approve & Activate PTW
-    act = client.patch(f"/api/workforce/permits/{pending['permit_id']}", json={"status": "Active"})
-    assert act.status_code == 200
-    assert act.json()["status"] == "Active"
-
-
-def test_module6_exact_kpi_formulas_andon_and_excel_xlsx_export(client: TestClient):
-    dash = client.get("/api/dashboard").json()
-    rel = dash["reliability"]
-    assert rel["mtbf_hours"] > 0
-    assert rel["mttr_hours"] > 0
-    # Verify exact Availability formula: MTBF / (MTBF + MTTR) * 100
-    expected_avail = round((rel["mtbf_hours"] / (rel["mtbf_hours"] + rel["mttr_hours"])) * 100.0, 2)
-    assert rel["availability_pct"] == expected_avail
-
-    # Andon TV Board endpoint
-    andon = client.get("/api/andon")
-    assert andon.status_code == 200
-    assert len(andon.json()["lines"]) >= 3
-
-    # Native Excel (.xlsx) export validation via openpyxl
-    xlsx = client.get("/api/export/work-orders.xlsx")
-    assert xlsx.status_code == 200
-    assert "spreadsheetml" in xlsx.headers["content-type"]
-    wb = openpyxl.load_workbook(io.BytesIO(xlsx.content))
-    ws = wb.active
-    assert ws.max_row >= 10
-    assert ws.cell(1, 1).value == "WO #"
-
-
-def test_module7_rbac_auth_line_erp_and_iot_pdm_auto_trigger(client: TestClient):
-    # Real login with PBKDF2 password & Bearer token
-    login = client.post("/api/auth/login", json={"username": "operator1", "password": "cmms1234"})
-    assert login.status_code == 200
-    op_token = login.json()["access_token"]
-    assert login.json()["user"]["role"] == "Requester"
-
-    # RBAC Enforcement: Requester cannot create Admin users (403)
-    denied = client.post(
-        "/api/admin/users",
-        headers={"Authorization": f"Bearer {op_token}"},
-        json={"username": "hacker", "full_name": "Nope", "password": "secret", "role": "Admin"},
-    )
-    assert denied.status_code == 403
-
-    # IIoT Telemetry exceeding Condition threshold -> auto-triggers PdM Work Order!
     iot = client.post(
         "/api/integrations/iot/telemetry",
-        json={"asset_code": "CNC-001-SPDL", "meter_type": "Vibration", "value": 5.8, "unit": "mm/s"},
+        json={"asset_code": "MCH-001", "meter_type": "Vibration", "value": 6.2, "unit": "mm/s"},
+    ).json()
+    assert len(iot["triggered_work_orders"]) == 1
+    pdm_wo_id = iot["triggered_work_orders"][0]["wo_id"]
+    pdm_wo = client.get(f"/api/work-orders/{pdm_wo_id}").json()
+    fail_step = client.patch(
+        f"/api/work-orders/{pdm_wo_id}/tasks/{pdm_wo['tasks'][0]['task_id']}",
+        headers=auth_headers,
+        json={"input_value": "6.2", "is_completed": True, "auto_create_cm_on_fail": True},
+    ).json()
+    assert fail_step["auto_created_cm"] is not None
+
+    # M6: Native Excel (.xlsx) Export
+    xlsx = client.get("/api/export/work-orders.xlsx")
+    assert xlsx.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx.content))
+    assert wb.active.max_row >= 3
+
+    # M7: RBAC role enforcement (Requester cannot manage users)
+    client.post(
+        "/api/admin/users",
+        headers=auth_headers,
+        json={"username": "req1", "full_name": "Requester One", "password": "User@1234", "role": "Requester"},
     )
-    assert iot.status_code == 200
-    data = iot.json()
-    assert len(data["triggered_work_orders"]) == 1
-    assert data["triggered_work_orders"][0]["wo_type"] == "PdM"
-
-    # LINE test DryRun & ERP Cost Summary
-    line_res = client.post("/api/integrations/line/test", json={"message": "Unit test alert"})
-    assert line_res.status_code == 200
-    erp = client.get("/api/integrations/erp/cost-summary")
-    assert erp.status_code == 200
-    assert len(erp.json()["cost_centers"]) >= 3
-
-
-def test_login_page_strict_session_and_logout_flow(client: TestClient):
-    # Strict session endpoint rejects unauthenticated requests (triggers Login Page in SPA)
-    assert client.get("/api/auth/session").status_code == 401
-    assert client.get("/api/auth/session", headers={"Authorization": "Bearer bad.token"}).status_code == 401
-
-    # Wrong password rejected
-    bad = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
-    assert bad.status_code == 401
-
-    # Valid login yields Bearer token accepted by /api/auth/session
-    ok = client.post("/api/auth/login", json={"username": "admin", "password": "cmms1234"})
-    assert ok.status_code == 200
-    token = ok.json()["access_token"]
-    sess = client.get("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
-    assert sess.status_code == 200
-    assert sess.json()["username"] == "admin"
-    assert sess.json()["role"] == "Admin"
-
-    # Logout endpoint responds cleanly and HTML contains loginScreen
-    assert client.post("/api/auth/logout").status_code == 200
-    html = client.get("/")
-    assert 'id="loginScreen"' in html.text
-
+    req_token = client.post("/api/auth/login", json={"username": "req1", "password": "User@1234"}).json()["access_token"]
+    assert client.post(
+        "/api/admin/users",
+        headers={"Authorization": f"Bearer {req_token}"},
+        json={"username": "bad", "full_name": "Bad", "password": "User@1234", "role": "Admin"},
+    ).status_code == 403
